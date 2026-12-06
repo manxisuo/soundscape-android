@@ -68,6 +68,10 @@ class LlmSettings(context: Context) {
         get() = prefs.getFloat(KEY_MIN_AUDIO_LEVEL, DEFAULT_MIN_AUDIO_LEVEL).coerceIn(MIN_AUDIO_LEVEL_RANGE)
         set(value) { prefs.edit().putFloat(KEY_MIN_AUDIO_LEVEL, value.coerceIn(MIN_AUDIO_LEVEL_RANGE)).apply() }
 
+    var visualSmoothing: Float
+        get() = prefs.getFloat(KEY_VISUAL_SMOOTHING, DEFAULT_VISUAL_SMOOTHING).coerceIn(0f, 1f)
+        set(value) { prefs.edit().putFloat(KEY_VISUAL_SMOOTHING, value.coerceIn(0f, 1f)).apply() }
+
     fun hasApiKey(): Boolean = !readApiKey().isNullOrBlank()
 
     fun saveApiKey(value: String) {
@@ -114,11 +118,13 @@ class LlmSettings(context: Context) {
         const val DEFAULT_BASE_URL = "https://api.openai.com/v1"
         const val DEFAULT_MODEL = "gpt-4o-mini"
         const val DEFAULT_MIN_AUDIO_LEVEL = 0.003f
+        const val DEFAULT_VISUAL_SMOOTHING = 0.45f
         val MIN_AUDIO_LEVEL_RANGE = 0.0001f..0.02f
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_MODEL = "model"
         private const val KEY_POEM_STYLE = "poem_style"
         private const val KEY_MIN_AUDIO_LEVEL = "minimum_audio_level"
+        private const val KEY_VISUAL_SMOOTHING = "visual_smoothing"
         private const val KEY_API_KEY = "api_key_gcm"
         private const val KEY_ALIAS = "soundscape_llm_api_key"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"

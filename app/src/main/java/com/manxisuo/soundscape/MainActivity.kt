@@ -112,7 +112,8 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = android.graphics.Color.rgb(10, 12, 23)
         setContent {
             MaterialTheme {
-                val frame by AudioVisualState.frames.collectAsState()
+                val rawFrame by AudioVisualState.frames.collectAsState()
+                val frame by AudioVisualState.visualFrames.collectAsState()
                 var showAudioPermissionInfo by remember { mutableStateOf(false) }
                 val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
                     if (result.resultCode == RESULT_OK && result.data != null) {
@@ -129,6 +130,7 @@ class MainActivity : ComponentActivity() {
                 }
                 SoundscapeScreen(
                     frame = frame,
+                    rawFrame = rawFrame,
                     onStart = {
                         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                             launcher.launch(projectionManager.createScreenCaptureIntent())
@@ -198,7 +200,7 @@ private data class LlmDebugEntry(
 )
 
 @Composable
-private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () -> Unit) {
+private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: () -> Unit, onStop: () -> Unit) {
     var selectedScene by remember { mutableStateOf(SoundScene.FOREST) }
     val context = LocalContext.current
     val llmSettings = remember(context) { LlmSettings(context) }
@@ -210,6 +212,7 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
     var activePoemStyle by remember { mutableStateOf(llmSettings.poemStyle) }
     var minimumAudioLevel by remember { mutableStateOf(llmSettings.minimumAudioLevel) }
     var activeMinimumAudioLevel by remember { mutableStateOf(llmSettings.minimumAudioLevel) }
+    var visualSmoothing by remember { mutableStateOf(llmSettings.visualSmoothing) }
     var poemStyleMenuExpanded by remember { mutableStateOf(false) }
     var apiKeyDraft by remember { mutableStateOf("") }
     var poem by remember { mutableStateOf("") }
@@ -223,8 +226,12 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
         while (llmDebugEntries.size > 100) llmDebugEntries.removeAt(llmDebugEntries.lastIndex)
     }
 
-    LaunchedEffect(frame.active, hasLlmKey, apiBaseUrl, apiModel, activePoemStyle, activeMinimumAudioLevel) {
-        if (!frame.active) {
+    LaunchedEffect(visualSmoothing) {
+        AudioVisualState.setResponseSmoothing(visualSmoothing)
+    }
+
+    LaunchedEffect(rawFrame.active, hasLlmKey, apiBaseUrl, apiModel, activePoemStyle, activeMinimumAudioLevel) {
+        if (!rawFrame.active) {
             poemStatus = if (hasLlmKey) "开始感应后，声音会写成诗" else "配置 LLM 后，让声音成为诗句"
             return@LaunchedEffect
         }
@@ -393,7 +400,10 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
     }
     if (showLlmSettings) {
         AlertDialog(
-            onDismissRequest = { showLlmSettings = false },
+            onDismissRequest = {
+                visualSmoothing = llmSettings.visualSmoothing
+                showLlmSettings = false
+            },
             title = { Text("配置诗句生成") },
             text = {
                 Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -440,6 +450,22 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
                         valueRange = LlmSettings.MIN_AUDIO_LEVEL_RANGE,
                     )
                     Text("调低后较轻的声音也可能触发生成；调高可减少安静片段的生成。范围 0.0001–0.0200。", fontSize = 11.sp, color = muted)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("画面响应平滑", color = muted, fontSize = 12.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text(if (visualSmoothing < .34f) "灵敏" else if (visualSmoothing < .67f) "均衡" else "舒缓", color = ivory, fontSize = 12.sp)
+                    }
+                    Slider(
+                        value = visualSmoothing,
+                        onValueChange = { visualSmoothing = it },
+                        valueRange = 0f..1f,
+                    )
+                    Row(Modifier.fillMaxWidth()) {
+                        Text("快速跟随", color = muted, fontSize = 10.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text("更平缓", color = muted, fontSize = 10.sp)
+                    }
+                    Text("向左更快跟随声音；向右让色彩、形态和能量变化更平缓。节拍冲击仍会快速响应。仅影响画面，不改变诗歌触发和调试采样。", fontSize = 11.sp, color = muted)
                     OutlinedTextField(value = apiKeyDraft, onValueChange = { apiKeyDraft = it }, label = { Text(if (hasLlmKey) "API Key（留空保留已保存密钥）" else "API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                     if (hasLlmKey) {
                         Text("密钥已使用 Android Keystore 加密保存在本机。", fontSize = 11.sp, color = muted)
@@ -459,13 +485,20 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
                     activePoemStyle = poemStyle
                     llmSettings.minimumAudioLevel = minimumAudioLevel
                     activeMinimumAudioLevel = minimumAudioLevel
+                    llmSettings.visualSmoothing = visualSmoothing
+                    AudioVisualState.setResponseSmoothing(visualSmoothing)
                     if (apiKeyDraft.isNotBlank()) llmSettings.saveApiKey(apiKeyDraft)
                     hasLlmKey = llmSettings.hasApiKey()
                     apiKeyDraft = ""
                     showLlmSettings = false
                 }) { Text("保存") }
             },
-            dismissButton = { TextButton(onClick = { showLlmSettings = false }) { Text("取消") } }
+            dismissButton = {
+                TextButton(onClick = {
+                    visualSmoothing = llmSettings.visualSmoothing
+                    showLlmSettings = false
+                }) { Text("取消") }
+            }
         )
     }
     if (showLlmDebug) {
