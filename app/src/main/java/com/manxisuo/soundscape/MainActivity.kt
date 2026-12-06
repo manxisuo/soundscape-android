@@ -172,6 +172,7 @@ private enum class SoundScene(
     GRAVITY("引力花园", "✦", "听见轨道的回响", "低音弯曲引力 · 节拍荡开星环"),
     DEEP_SEA("深海群落", "◉", "深海正在苏醒", "节奏推开声呐 · 高频点亮浮游生灵"),
     NIGHT_TIDE("夜海", "≈", "把听见的，变成风景", "低音化作潮汐 · 高频散作星尘"),
+    METEOR("流星掠境", "☄", "长夜有星火", "低音燃起彗尾 · 节拍震荡星尘"),
 }
 
 private enum class LlmDebugOutcome(val label: String) {
@@ -662,6 +663,7 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, scene: SoundScene, modi
             SoundScene.GRAVITY -> GravityCanvas(frame, phase, modifier)
             SoundScene.DEEP_SEA -> DeepSeaCanvas(frame, phase, modifier)
             SoundScene.NIGHT_TIDE -> SeaCanvas(frame, phase, modifier)
+            SoundScene.METEOR -> MeteorCanvas(frame, phase, modifier)
         }
     }
 }
@@ -858,6 +860,158 @@ private fun GravityCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = 
             drawCircle(Color(0xFFCFB8FF).copy(alpha = beat * .22f), w * (.15f + beat * .15f), center, style = Stroke(width = 1f + beat * 3f))
         }
         drawCircle(Color(0xFFAFA5EF).copy(alpha = .04f + frame.bass * .07f), w * (.29f + frame.bass * .06f + beat * .07f), center, style = Stroke(width = 1f))
+    }
+}
+
+@Composable
+private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val beat = frame.beat.coerceIn(0f, 1f)
+        val bass = frame.bass.coerceIn(0f, 1f)
+        val body = frame.body.coerceIn(0f, 1f)
+        val air = frame.air.coerceIn(0f, 1f)
+
+        drawRect(
+            Brush.verticalGradient(
+                listOf(Color(0xFF080916), Color(0xFF11152B), Color(0xFF080B18)),
+                endY = h
+            )
+        )
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color(0xFF7B3D68).copy(alpha = .12f + bass * .09f), Color(0xFF354B78).copy(alpha = .07f), Color.Transparent),
+                center = Offset(w * .54f, h * .38f),
+                radius = w * (.72f + body * .08f)
+            ),
+            radius = w * (.72f + body * .08f),
+            center = Offset(w * .54f, h * .38f)
+        )
+
+        // A fixed star map keeps the sky stable while brightness responds to treble.
+        val stars = Random(527)
+        repeat(112) { index ->
+            val x = stars.nextFloat() * w
+            val y = stars.nextFloat() * h * .78f
+            val twinkle = (.12f + .34f * (.5f + .5f * sin(phase * (1 + index % 4) + index)) + air * .32f)
+                .coerceIn(.08f, .88f)
+            val radius = if (index % 13 == 0) 1.8f + air * 1.2f else .65f + air * .65f
+            drawCircle(Color(0xFFE6E5FF).copy(alpha = twinkle), radius, Offset(x, y))
+        }
+
+        // The meteor loops along a broad celestial arc so it remains in flight continuously.
+        val angle = phase
+        val center = Offset(
+            w * (.5f + .38f * kotlin.math.cos(angle)),
+            h * (.40f + .19f * kotlin.math.sin(angle))
+        )
+        val velocity = Offset(-kotlin.math.sin(angle), .50f * kotlin.math.cos(angle))
+        val velocityLength = kotlin.math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y).coerceAtLeast(.001f)
+        val direction = Offset(velocity.x / velocityLength, velocity.y / velocityLength)
+        val trailDirection = Offset(-direction.x, -direction.y)
+        val perpendicular = Offset(-direction.y, direction.x)
+        val trailLength = w * (.29f + bass * .13f + body * .08f + beat * .16f)
+        val headRadius = w * (.022f + bass * .009f + beat * .018f)
+        val tailWidth = headRadius * (.62f + body * .55f + beat * 1.25f)
+        val whip = kotlin.math.sin(phase * 5f) * (w * (.012f + body * .045f + beat * .035f))
+        val tailEnd = Offset(
+            center.x + trailDirection.x * trailLength + perpendicular.x * whip,
+            center.y + trailDirection.y * trailLength + perpendicular.y * whip
+        )
+        val controlOne = Offset(
+            center.x + trailDirection.x * trailLength * .30f + perpendicular.x * whip * .18f,
+            center.y + trailDirection.y * trailLength * .30f + perpendicular.y * whip * .18f
+        )
+        val controlTwo = Offset(
+            center.x + trailDirection.x * trailLength * .72f - perpendicular.x * whip * .62f,
+            center.y + trailDirection.y * trailLength * .72f - perpendicular.y * whip * .62f
+        )
+        val tail = Path().apply {
+            moveTo(center.x, center.y)
+            cubicTo(controlOne.x, controlOne.y, controlTwo.x, controlTwo.y, tailEnd.x, tailEnd.y)
+        }
+        val fireBrush = Brush.linearGradient(
+            colors = listOf(Color(0xFFFF3D25).copy(alpha = .04f), Color(0xFFFF6A2C).copy(alpha = .55f), Color(0xFFFFD38A).copy(alpha = .95f), Color.White),
+            start = tailEnd,
+            end = center
+        )
+        drawPath(tail, fireBrush, style = Stroke(width = tailWidth * (2.8f + air * .5f), cap = StrokeCap.Round))
+        drawPath(
+            tail,
+            Brush.linearGradient(
+                colors = listOf(Color(0xFFFF3926).copy(alpha = .18f), Color(0xFFFF7B35).copy(alpha = .88f), Color(0xFFFFE5A4)),
+                start = tailEnd,
+                end = center
+            ),
+            style = Stroke(width = tailWidth, cap = StrokeCap.Round)
+        )
+
+        // Separate filaments split and flare with the beat, giving the tail a sharp, energetic edge.
+        repeat(5) { filament ->
+            val side = if (filament % 2 == 0) 1f else -1f
+            val spread = (filament - 2) * (headRadius * (.30f + air * .25f + beat * .48f))
+            val end = Offset(
+                tailEnd.x + perpendicular.x * spread + trailDirection.x * (filament * 2f),
+                tailEnd.y + perpendicular.y * spread + trailDirection.y * (filament * 2f)
+            )
+            val c1 = Offset(center.x + trailDirection.x * trailLength * .36f + perpendicular.x * spread * .2f, center.y + trailDirection.y * trailLength * .36f + perpendicular.y * spread * .2f)
+            val c2 = Offset(end.x - trailDirection.x * trailLength * .30f + perpendicular.x * whip * side * .22f, end.y - trailDirection.y * trailLength * .30f + perpendicular.y * whip * side * .22f)
+            val filamentPath = Path().apply {
+                moveTo(center.x, center.y)
+                cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
+            }
+            drawPath(
+                filamentPath,
+                Color(if (filament % 2 == 0) 0xFFFFD37A else 0xFFFF5738).copy(alpha = .24f + air * .28f + beat * .25f),
+                style = Stroke(width = 1.2f + air * 1.5f + beat * 2f, cap = StrokeCap.Round)
+            )
+        }
+
+        // Sparks race from the head toward the end of the tail; treble adds fine glints.
+        repeat(28) { spark ->
+            val t = ((phase * (.42f + spark % 4 * .09f) + spark * .173f) % 1f).coerceIn(0f, 1f)
+            val inverse = 1f - t
+            val x = inverse * inverse * inverse * center.x +
+                3f * inverse * inverse * t * controlOne.x +
+                3f * inverse * t * t * controlTwo.x +
+                t * t * t * tailEnd.x
+            val y = inverse * inverse * inverse * center.y +
+                3f * inverse * inverse * t * controlOne.y +
+                3f * inverse * t * t * controlTwo.y +
+                t * t * t * tailEnd.y
+            val sparkSize = (.7f + air * 1.7f + beat * 1.2f) * (1f - t * .55f)
+            val sparkColor = when (spark % 3) {
+                0 -> Color(0xFFFFF0C2)
+                1 -> Color(0xFFFFA044)
+                else -> Color(0xFFFF5636)
+            }
+            drawCircle(sparkColor.copy(alpha = (.25f + air * .48f + beat * .22f).coerceAtMost(.95f)), sparkSize, Offset(x, y))
+        }
+
+        // The head carries a soft corona, then flashes almost white on strong transients.
+        val coronaRadius = headRadius * (4.6f + beat * 1.5f)
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color.White.copy(alpha = .72f + beat * .25f), Color(0xFFFFD578).copy(alpha = .72f), Color(0xFFFF6436).copy(alpha = .38f), Color.Transparent),
+                center = center,
+                radius = coronaRadius
+            ),
+            radius = coronaRadius,
+            center = center
+        )
+        drawCircle(Color(0xFFFFF7D9), headRadius * (.78f + beat * .22f), center)
+        drawCircle(Color.White.copy(alpha = .86f), headRadius * .34f, Offset(center.x - headRadius * .19f, center.y - headRadius * .16f))
+
+        if (beat > .035f) {
+            val shockRadius = headRadius * (2.6f + beat * 7f)
+            drawCircle(
+                Color(0xFFFFC98A).copy(alpha = beat * .30f),
+                radius = shockRadius,
+                center = center,
+                style = Stroke(width = 1.5f + beat * 4f)
+            )
+        }
     }
 }
 
