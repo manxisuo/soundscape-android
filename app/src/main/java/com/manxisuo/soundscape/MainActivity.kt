@@ -16,8 +16,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -47,11 +50,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -67,6 +72,7 @@ import com.manxisuo.soundscape.audio.AudioFrame
 import com.manxisuo.soundscape.audio.AudioVisualState
 import com.manxisuo.soundscape.audio.PlaybackCaptureService
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -131,8 +137,21 @@ private val ivory = Color(0xFFF4F0E8)
 private val muted = Color(0xFFA7A9B8)
 private val teal = Color(0xFF8BE4D0)
 
+private enum class SoundScene(
+    val label: String,
+    val glyph: String,
+    val headline: String,
+    val description: String,
+) {
+    FOREST("声种森林", "❋", "一颗声音的种子", "低音扎根 · 中频生长 · 高频开花"),
+    GRAVITY("引力花园", "✦", "听见轨道的回响", "低音弯曲引力 · 节拍荡开星环"),
+    DEEP_SEA("深海群落", "◉", "深海正在苏醒", "节奏推开声呐 · 高频点亮浮游生灵"),
+    NIGHT_TIDE("夜海", "≈", "把听见的，变成风景", "低音化作潮汐 · 高频散作星尘"),
+}
+
 @Composable
 private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () -> Unit) {
+    var selectedScene by remember { mutableStateOf(SoundScene.FOREST) }
     val transition = rememberInfiniteTransition(label = "ambient motion")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -141,7 +160,7 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
         label = "wave phase"
     )
     Box(Modifier.fillMaxSize().background(midnight)) {
-        SoundCanvas(frame, phase, Modifier.fillMaxSize())
+        SoundCanvas(frame, phase, selectedScene, Modifier.fillMaxSize())
         Column(
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 25.dp, vertical = 25.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -161,15 +180,17 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
                         Text("  正在感应", color = teal, fontSize = 12.sp)
                     }
                 } else {
-                    Text("声景 · 01", color = muted.copy(alpha = .78f), fontSize = 11.sp, letterSpacing = 1.sp)
+                    Text("场景 · ${selectedScene.ordinal + 1}", color = muted.copy(alpha = .78f), fontSize = 11.sp, letterSpacing = 1.sp)
                 }
             }
+            Spacer(Modifier.height(28.dp))
+            SceneSelector(selectedScene) { selectedScene = it }
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Text(if (frame.active) "让声音，慢慢显形" else "把听见的，变成风景", color = ivory, fontSize = 26.sp, fontWeight = FontWeight.Light, letterSpacing = 1.2.sp, textAlign = TextAlign.Center)
+                Text(if (frame.active) "声音正在塑造" else selectedScene.headline, color = ivory, fontSize = 26.sp, fontWeight = FontWeight.Light, letterSpacing = 1.2.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    if (frame.active && frame.level < .004f) "等待可捕获的音乐或视频声音…" else if (frame.active) "低音化作潮汐 · 高频散作星尘" else "一片随音乐呼吸的微光海面",
+                    if (frame.active && frame.level < .004f) "等待可捕获的音乐或视频声音…" else selectedScene.description,
                     color = muted, fontSize = 13.sp, letterSpacing = .5.sp, textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(23.dp))
@@ -199,6 +220,30 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
 }
 
 @Composable
+private fun SceneSelector(selected: SoundScene, onSelect: (SoundScene) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SoundScene.entries.forEach { scene ->
+            val active = scene == selected
+            Row(
+                modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                    .background(if (active) Color(0x333BE0C0) else Color(0x16FFFFFF))
+                    .clickable { onSelect(scene) }
+                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(scene.glyph, color = if (active) teal else muted, fontSize = 13.sp)
+                Text(scene.label, color = if (active) ivory else muted, fontSize = 11.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+@Composable
 private fun BandPill(name: String, value: Float) {
     Row(
         Modifier.width(76.dp).clip(RoundedCornerShape(20.dp)).background(Color(0x2AFFFFFF)).padding(horizontal = 8.dp, vertical = 7.dp),
@@ -211,7 +256,19 @@ private fun BandPill(name: String, value: Float) {
 }
 
 @Composable
-private fun SoundCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+private fun SoundCanvas(frame: AudioFrame, phase: Float, scene: SoundScene, modifier: Modifier = Modifier) {
+    Crossfade(targetState = scene, label = "world transition") { visibleScene ->
+        when (visibleScene) {
+            SoundScene.FOREST -> ForestCanvas(frame, phase, modifier)
+            SoundScene.GRAVITY -> GravityCanvas(frame, phase, modifier)
+            SoundScene.DEEP_SEA -> DeepSeaCanvas(frame, phase, modifier)
+            SoundScene.NIGHT_TIDE -> SeaCanvas(frame, phase, modifier)
+        }
+    }
+}
+
+@Composable
+private fun SeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -285,6 +342,187 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Mo
             val y = horizon + h * .15f + sin(t * 8f * PI.toFloat() + phase * 2f) * (5f + frame.bass * 19f + pulse * 15f)
             val spread = (1f - t) * .35f + .12f
             drawLine(Color(0xFFBCE9DC).copy(alpha = .08f + frame.air * .28f + pulse * .15f), Offset(x - w * .018f, y), Offset(x + w * spread, y), strokeWidth = .7f + frame.air * .5f)
+        }
+    }
+}
+
+@Composable
+private fun ForestCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val beat = frame.beat
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF071410), Color(0xFF10251D), Color(0xFF09130F)), endY = h))
+        drawCircle(Brush.radialGradient(listOf(Color(0xFF4B8A68).copy(alpha = .12f + frame.body * .14f), Color.Transparent), center = Offset(w * .5f, h * .57f), radius = w * .8f), radius = w * .8f, center = Offset(w * .5f, h * .57f))
+        val ground = h * .82f
+
+        // Roots and trunks sway with the bass; each tree has a stable identity.
+        repeat(8) { tree ->
+            val x = w * (.055f + tree * .128f)
+            val height = h * (.20f + (tree % 3) * .055f)
+            val sway = sin(phase * (1 + tree % 3) + tree * 1.3f) * (3f + frame.bass * 13f + beat * 7f)
+            val crownY = ground - height
+            val trunk = Path().apply {
+                moveTo(x, ground + 8f)
+                cubicTo(x - 5f, ground - height * .32f, x + sway * .35f, ground - height * .62f, x + sway, crownY)
+            }
+            val trunkColor = Color(0xFF8A9D75).copy(alpha = .34f + frame.body * .26f)
+            drawPath(trunk, trunkColor, style = Stroke(width = 2.2f + frame.bass * 2.4f, cap = StrokeCap.Round))
+
+            repeat(5) { branch ->
+                val progress = .28f + branch * .13f
+                val startX = x + sway * progress
+                val startY = ground - height * progress
+                val span = 13f + frame.body * 20f + beat * 12f
+                repeat(2) { sideIndex ->
+                    val side = if (sideIndex == 0) -1f else 1f
+                    val tipX = startX + side * span + sway * .12f
+                    val tipY = startY - height * (.12f + frame.body * .04f)
+                    val branchPath = Path().apply {
+                        moveTo(startX, startY)
+                        cubicTo(startX + side * 5f, startY - 4f, tipX - side * 6f, tipY + 5f, tipX, tipY)
+                    }
+                    drawPath(branchPath, trunkColor.copy(alpha = .82f), style = Stroke(width = 1.0f + frame.body * 1.3f, cap = StrokeCap.Round))
+                    val leafPulse = .5f + .5f * sin(phase * (1 + (tree + branch + sideIndex) % 3) + tree + branch)
+                    val leafRadius = 2.5f + frame.body * 6f + beat * 5f + leafPulse * 2f
+                    val leafColor = if ((tree + branch + sideIndex) % 2 == 0) Color(0xFF9AD79E) else Color(0xFF69BCA6)
+                    drawCircle(leafColor.copy(alpha = .22f + frame.body * .45f + beat * .2f), leafRadius, Offset(tipX, tipY))
+                    if (frame.air > .12f || beat > .16f) {
+                        drawCircle(Color(0xFFC8F5C7).copy(alpha = .08f + frame.air * .26f + beat * .2f), leafRadius * 1.8f, Offset(tipX, tipY))
+                    }
+                }
+            }
+        }
+
+        // The forest floor answers the bass with soft root-like lines.
+        repeat(12) { root ->
+            val x = w * (root + .5f) / 12f
+            val path = Path().apply {
+                moveTo(x, ground - 2f)
+                cubicTo(x + sin(phase * 2f + root) * (8f + frame.bass * 18f), ground + 10f, x - 12f, h * .90f, x + sin(phase + root) * 24f, h)
+            }
+            drawPath(path, Color(0xFF6CA982).copy(alpha = .08f + frame.bass * .13f), style = Stroke(width = 1.2f + frame.bass))
+        }
+
+        repeat(44) { index ->
+            val seed = Random(index * 43 + 7)
+            val baseX = seed.nextFloat() * w
+            val baseY = h * (.22f + seed.nextFloat() * .56f)
+            val x = baseX + sin(phase * (1 + index % 3) + index) * (4f + frame.air * 22f)
+            val y = baseY + cos(phase * 2f + index) * (3f + frame.body * 9f)
+            val sparkle = (.08f + frame.air * .48f + beat * .36f) * (.4f + .6f * (.5f + .5f * sin(phase * (1 + index % 4) + index)))
+            drawCircle(Color(0xFFD7F5AA).copy(alpha = sparkle.coerceIn(0f, .88f)), .7f + frame.air * 1.3f + beat, Offset(x, y))
+        }
+        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB507120E)), startY = h * .62f, endY = h))
+    }
+}
+
+@Composable
+private fun GravityCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val beat = frame.beat
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF090817), Color(0xFF17142D), Color(0xFF080B18)), endY = h))
+        val center = Offset(w * (.5f + sin(phase) * .025f), h * .48f)
+        drawCircle(Brush.radialGradient(listOf(Color(0xFF8276CC).copy(alpha = .16f + frame.body * .18f + beat * .12f), Color(0xFF3D5178).copy(alpha = .08f), Color.Transparent), center = center, radius = w * .62f), radius = w * .62f, center = center)
+
+        repeat(96) { star ->
+            val seed = Random(star * 97 + 2)
+            val x = seed.nextFloat() * w
+            val y = seed.nextFloat() * h
+            val shimmer = .15f + .42f * (.5f + .5f * sin(phase * (1 + star % 4) + star)) + frame.air * .25f
+            drawCircle(Color(0xFFDCD9FF).copy(alpha = shimmer.coerceAtMost(.9f)), if (star % 11 == 0) 1.5f else .75f, Offset(x, y))
+        }
+
+        repeat(4) { orbit ->
+            val rx = w * (.14f + orbit * .075f) * (1f + frame.bass * .09f + beat * .08f)
+            val ry = rx * (.44f + orbit * .035f)
+            drawOval(
+                color = Color(0xFFB5A8F3).copy(alpha = .14f + frame.body * .13f + beat * .12f),
+                topLeft = Offset(center.x - rx, center.y - ry),
+                size = Size(rx * 2f, ry * 2f),
+                style = Stroke(width = .7f + frame.air * .8f + beat)
+            )
+            val angle = phase * (1 + orbit % 3) + orbit * 1.7f
+            val planet = Offset(center.x + cos(angle) * rx, center.y + sin(angle) * ry)
+            val radius = 3.5f + orbit * 1.3f + frame.body * 5f + beat * 3f
+            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFE4B8), Color(0xFFB78CEA), Color(0xFF514A86)), center = planet, radius = radius * 3f), radius * 3f, planet)
+            drawCircle(Color(0xFFECE6FF), radius, planet)
+            drawCircle(Color(0xFFFFD7A3).copy(alpha = .5f + frame.air * .4f), radius * .32f, Offset(planet.x - radius * .25f, planet.y - radius * .25f))
+        }
+
+        val coreRadius = w * (.055f + frame.bass * .025f + beat * .035f)
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFFFEBC4), Color(0xFFA87EEA).copy(alpha = .75f), Color.Transparent), center = center, radius = coreRadius * 3.6f), coreRadius * 3.6f, center)
+        drawCircle(Color(0xFFFFE9C6).copy(alpha = .72f + beat * .25f), coreRadius, center)
+        if (beat > .04f) {
+            drawCircle(Color(0xFFCFB8FF).copy(alpha = beat * .22f), w * (.15f + beat * .15f), center, style = Stroke(width = 1f + beat * 3f))
+        }
+        drawCircle(Color(0xFFAFA5EF).copy(alpha = .04f + frame.bass * .07f), w * (.29f + frame.bass * .06f + beat * .07f), center, style = Stroke(width = 1f))
+    }
+}
+
+@Composable
+private fun DeepSeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val beat = frame.beat
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF071927), Color(0xFF082D43), Color(0xFF06121F)), endY = h))
+        drawCircle(Brush.radialGradient(listOf(Color(0xFF2B9FA8).copy(alpha = .1f + frame.air * .12f), Color.Transparent), center = Offset(w * .5f, h * .34f), radius = w * .75f), radius = w * .75f, center = Offset(w * .5f, h * .34f))
+
+        // Narrow shafts of light sway through the water column.
+        repeat(9) { ray ->
+            val topX = w * (ray + .5f) / 9f
+            val bottomX = topX + sin(phase * (1 + ray % 3) + ray) * (8f + frame.body * 25f + beat * 12f)
+            drawLine(
+                brush = Brush.linearGradient(listOf(Color(0xFF8AE4D5).copy(alpha = .02f + frame.air * .055f), Color.Transparent)),
+                start = Offset(topX, 0f), end = Offset(bottomX, h * (.48f + (ray % 3) * .08f)),
+                strokeWidth = 9f + frame.body * 18f
+            )
+        }
+
+        // Jellyfish bells expand on bass notes and their tendrils follow the mids.
+        repeat(5) { creature ->
+            val xBase = w * (.13f + creature * .185f)
+            val x = xBase + sin(phase * (1 + creature % 3) + creature) * (7f + frame.body * 18f)
+            val yBase = h * (.46f + (creature % 3) * .09f)
+            val y = yBase + sin(phase * 2f + creature * 1.6f) * (5f + frame.bass * 15f)
+            val radius = 15f + creature % 2 * 5f + frame.body * 9f + beat * 7f
+            val bell = Path().apply {
+                moveTo(x - radius, y)
+                cubicTo(x - radius * 1.05f, y - radius * 1.35f, x + radius * 1.05f, y - radius * 1.35f, x + radius, y)
+                cubicTo(x + radius * .75f, y + radius * .32f, x - radius * .75f, y + radius * .32f, x - radius, y)
+                close()
+            }
+            val glow = Color(0xFF8CE7D7).copy(alpha = .18f + frame.air * .3f + beat * .18f)
+            drawPath(bell, Brush.radialGradient(listOf(Color(0xFFD1FFF0).copy(alpha = .56f), glow, Color(0xFF4DB9C1).copy(alpha = .12f)), center = Offset(x, y - radius * .25f), radius = radius * 1.8f))
+            drawPath(bell, Color(0xFFB4F4E6).copy(alpha = .5f), style = Stroke(width = 1f))
+            repeat(4) { strand ->
+                val startX = x - radius * .6f + strand * radius * .4f
+                val length = 18f + frame.body * 26f + beat * 18f
+                val sway = sin(phase * (1 + (creature + strand) % 3) + creature + strand) * (4f + frame.body * 9f)
+                val tentacle = Path().apply {
+                    moveTo(startX, y + radius * .12f)
+                    cubicTo(startX + sway, y + length * .35f, startX - sway, y + length * .7f, startX + sway * .45f, y + length)
+                }
+                drawPath(tentacle, Color(0xFF83D9D1).copy(alpha = .24f + frame.air * .26f), style = Stroke(width = 1f + frame.air))
+            }
+        }
+
+        // The low-frequency sonar ring blooms out across the ocean floor.
+        if (beat > .02f) {
+            val sonarCenter = Offset(w * .5f, h * .78f)
+            drawCircle(Color(0xFF76D8E2).copy(alpha = beat * .2f), w * (.12f + beat * .2f), sonarCenter, style = Stroke(width = 1f + beat * 3f))
+        }
+        repeat(66) { plankton ->
+            val seed = Random(plankton * 53 + 9)
+            val baseX = seed.nextFloat() * w
+            val baseY = h * (.2f + seed.nextFloat() * .72f)
+            val x = baseX + sin(phase * (1 + plankton % 4) + plankton) * (3f + frame.air * 17f)
+            val y = baseY + cos(phase * 2f + plankton * 1.3f) * (2f + frame.body * 8f)
+            val alpha = (.08f + frame.air * .55f + beat * .26f) * (.35f + .65f * (.5f + .5f * sin(phase * (1 + plankton % 3) + plankton)))
+            drawCircle(Color(0xFFA7FFE7).copy(alpha = alpha.coerceIn(0f, .9f)), .6f + frame.air * 1.5f + beat, Offset(x, y))
         }
     }
 }
