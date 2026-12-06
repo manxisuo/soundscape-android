@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">声屿</string>
+    <string name="notification_title">声屿正在感应声音</string>
+    <string name="notification_text">点击返回声屿，查看实时声景</string>
+</resources>
