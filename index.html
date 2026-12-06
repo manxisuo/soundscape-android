@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#071b25">
+  <meta name="description" content="声屿 Soundscape：把手机正在播放的音乐变成一幅会呼吸的声景。让声音拥有可以看见的形状。">
+  <title>声屿 Soundscape — 让声音拥有形状</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap');
+    :root{color-scheme:dark;--bg:#071b25;--panel:#0d2732;--ink:#e9f4f1;--muted:#9ab2b5;--mint:#a6f0d2;--cyan:#6fd8d0;--gold:#e5c99a;--line:rgba(190,230,220,.13)}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 78% 8%,rgba(42,115,116,.2),transparent 34%),var(--bg);color:var(--ink);font-family:"DM Sans","Noto Sans SC",sans-serif;line-height:1.7}
+    a{color:inherit;text-decoration:none}.wrap{width:min(1120px,calc(100% - 48px));margin:auto}
+    header{height:76px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+    .brand{display:flex;align-items:center;gap:12px;font-weight:700;letter-spacing:.04em}.mark{width:34px;height:34px;border:1px solid rgba(166,240,210,.65);border-radius:50%;position:relative;display:grid;place-items:center}.mark:before,.mark:after{content:"";position:absolute;border:1px solid var(--mint);border-radius:50%;width:19px;height:19px}.mark:after{width:7px;height:7px;background:var(--mint);box-shadow:0 0 16px var(--mint)}
+    nav{display:flex;gap:30px;color:var(--muted);font-size:13px}nav a:hover{color:var(--mint)}
+    .hero{min-height:650px;display:grid;grid-template-columns:1.02fr .98fr;align-items:center;gap:32px;padding:82px 0 72px}
+    .eyebrow{color:var(--mint);font-size:11px;letter-spacing:.24em;text-transform:uppercase;font-weight:700}.hero h1{font-size:clamp(48px,6.6vw,82px);line-height:1.12;letter-spacing:-.055em;margin:22px 0 20px;font-weight:600}.hero h1 span{color:var(--mint);display:block}.lead{color:#b4c9c7;font-size:17px;max-width:470px;line-height:1.9}
+    .actions{display:flex;gap:13px;flex-wrap:wrap;margin-top:34px}.btn{padding:13px 20px;border-radius:999px;font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:10px;transition:.25s;border:1px solid var(--line)}.btn.primary{background:var(--mint);color:#08232a;border-color:var(--mint)}.btn:hover{transform:translateY(-3px);box-shadow:0 12px 30px #0004}.btn.secondary{color:var(--ink)}.meta{font-size:11px;color:#789399;margin-top:20px}
+    .art{height:470px;position:relative;display:grid;place-items:center;overflow:hidden}.halo{position:absolute;border:1px solid rgba(166,240,210,.16);border-radius:50%;width:390px;height:390px;animation:turn 42s linear infinite}.halo:before,.halo:after{content:"";position:absolute;border:1px solid rgba(111,216,208,.18);border-radius:50%;inset:34px}.halo:after{inset:78px;border-style:dashed;animation:turn 28s linear infinite reverse}.orb{width:245px;height:245px;border-radius:50%;position:relative;background:radial-gradient(circle at 35% 27%,#c7f7d9 0,#6bcfc3 9%,#236b70 31%,#103a48 59%,#081c2b 75%);box-shadow:0 0 80px rgba(86,211,190,.25),inset -24px -20px 50px #020d17;overflow:hidden}.orb:before{content:"";position:absolute;width:150%;height:55%;left:-25%;top:40%;border-radius:50%;border-top:2px solid rgba(198,255,225,.8);transform:rotate(-18deg);box-shadow:0 -8px 24px rgba(166,240,210,.22)}.orb:after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,transparent 38%,rgba(4,15,25,.4) 80%)}.ripple{position:absolute;border:1px solid rgba(166,240,210,.38);border-radius:50%;width:320px;height:110px;transform:rotate(-18deg);animation:pulse 5s ease-in-out infinite}.ripple.r2{width:410px;height:145px;animation-delay:1.5s;opacity:.55}.ripple.r3{width:500px;height:180px;animation-delay:3s;opacity:.28}.star{position:absolute;width:4px;height:4px;border-radius:50%;background:#d7ffe8;box-shadow:0 0 12px #b7ffdf}.s1{top:22%;left:23%}.s2{top:31%;right:15%}.s3{bottom:21%;left:19%}.s4{bottom:27%;right:20%}
+    @keyframes turn{to{transform:rotate(360deg)}}@keyframes pulse{0%,100%{transform:rotate(-18deg) scale(.92);opacity:.25}50%{transform:rotate(-18deg) scale(1.06);opacity:.8}}
+    .section{padding:92px 0;border-top:1px solid var(--line)}.section-head{max-width:620px;margin-bottom:42px}.section h2{font-size:clamp(30px,4vw,46px);line-height:1.25;letter-spacing:-.04em;margin:12px 0}.section-head p{color:var(--muted);margin:0}
+    .scenes{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.scene{min-height:245px;padding:22px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,rgba(20,57,65,.72),rgba(8,29,39,.7));position:relative;overflow:hidden;transition:.3s}.scene:hover{transform:translateY(-5px);border-color:rgba(166,240,210,.45)}.scene .num{font-size:10px;letter-spacing:.2em;color:#72999b}.scene h3{font-size:18px;margin:58px 0 7px}.scene p{font-size:12px;color:var(--muted);margin:0}.scene-art{position:absolute;right:18px;top:17px;width:74px;height:74px;border-radius:50%;opacity:.85}.forest{background:radial-gradient(circle,#d9e8b1 0 3%,transparent 4%),linear-gradient(145deg,#7ab88d,#143d3c);box-shadow:inset 10px -8px 20px #092b2b}.garden{background:radial-gradient(circle at 50% 50%,#f1d49d 0 5%,transparent 7%),repeating-radial-gradient(circle at 50% 50%,transparent 0 11px,#c9b48a 12px 13px)}.deep{background:radial-gradient(ellipse at 50% 45%,#a8f4e2,#277e9b 30%,#102f60 70%);filter:blur(.2px)}.night{background:radial-gradient(circle at 65% 35%,#f1dba6 0 2px,transparent 3px),radial-gradient(circle at 30% 70%,#d3f2e9 0 2px,transparent 3px),linear-gradient(145deg,#183a55,#081c35)}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}.feature{padding:28px;border:1px solid var(--line);border-radius:18px;background:rgba(13,39,50,.55)}.feature .icon{color:var(--mint);font-size:21px}.feature h3{font-size:18px;margin:14px 0 8px}.feature p{color:var(--muted);font-size:13px;margin:0;max-width:470px}
+    .flow{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;counter-reset:step}.step{padding:22px 18px;border-top:1px solid rgba(166,240,210,.5);background:linear-gradient(180deg,rgba(166,240,210,.06),transparent)}.step:before{counter-increment:step;content:"0" counter(step);font-size:11px;color:var(--mint);letter-spacing:.15em}.step h3{font-size:15px;margin:22px 0 7px}.step p{font-size:12px;color:var(--muted);margin:0}
+    .poem{padding:54px;border-radius:22px;background:radial-gradient(ellipse at 90% 0,rgba(116,188,169,.19),transparent 50%),#0c2a34;border:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:34px;align-items:center}.poem blockquote{font-size:clamp(22px,3vw,34px);line-height:1.7;margin:0;color:#d9eee5;font-weight:500}.poem small{color:var(--mint);letter-spacing:.15em;font-size:10px}.poem p{color:var(--muted);font-size:13px}
+    .privacy{display:flex;gap:20px;align-items:flex-start;padding:26px;border:1px solid rgba(166,240,210,.25);border-radius:16px;background:rgba(13,39,50,.5)}.privacy strong{display:block;margin-bottom:5px}.privacy p{margin:0;color:var(--muted);font-size:13px}
+    footer{padding:34px 0 45px;border-top:1px solid var(--line);color:#779195;font-size:11px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}footer a:hover{color:var(--mint)}
+    @media(max-width:800px){.hero{grid-template-columns:1fr;padding:65px 0 35px;gap:0}.art{height:350px;order:-1}.halo{width:290px;height:290px}.orb{width:190px;height:190px}.scenes{grid-template-columns:repeat(2,1fr)}.flow{grid-template-columns:repeat(2,1fr)}.poem{grid-template-columns:1fr;padding:30px}.section{padding:70px 0}}
+    @media(max-width:520px){.wrap{width:min(100% - 32px,1120px)}header{height:66px}nav{gap:14px;font-size:11px}nav a:nth-child(2){display:none}.hero h1{font-size:52px}.lead{font-size:15px}.art{height:300px}.scenes{gap:9px}.scene{min-height:215px;padding:16px}.scene h3{margin-top:52px;font-size:16px}.grid2{grid-template-columns:1fr}.flow{gap:4px}.step{padding:18px 12px}.section{padding:60px 0}}
+    @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="#"><span class="mark"></span><span>声屿 <span style="color:#91b4b2;font-weight:400">SOUNDSCAPE</span></span></a>
+      <nav><a href="#scenes">声景世界</a><a href="#how">工作原理</a><a href="#poem">听见成诗</a><a href="#download">获取应用</a></nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <div class="eyebrow">A living landscape of sound</div>
+          <h1>让声音<span>拥有形状。</span></h1>
+          <p class="lead">声屿把手机正在播放的音乐，变成一幅会呼吸的动态声景。低频化作潮汐，高频点亮星尘，旋律之外的情绪，也有了自己的风景。</p>
+          <div class="actions"><a class="btn primary" href="#download">探索声屿 <span>↗</span></a><a class="btn secondary" href="#scenes">认识四种声景 <span>↓</span></a></div>
+          <div class="meta">ANDROID 10+ · REAL-TIME AUDIO · GENERATIVE VISUALS</div>
+        </div>
+        <div class="art" aria-label="由声波与潮汐构成的抽象星球视觉">
+          <div class="halo"></div><div class="ripple r3"></div><div class="ripple r2"></div><div class="ripple"></div><div class="orb"></div>
+          <i class="star s1"></i><i class="star s2"></i><i class="star s3"></i><i class="star s4"></i>
+        </div>
+      </section>
+      <section class="section" id="scenes">
+        <div class="section-head"><div class="eyebrow">Four soundscapes</div><h2>同一段声音，四种自然。</h2><p>不是简单的频谱柱状图。声屿尝试把声音特征转译成具有生命感的动态世界。</p></div>
+        <div class="scenes">
+          <article class="scene"><span class="num">01 / GROW</span><div class="scene-art forest"></div><h3>声种森林</h3><p>声音的能量唤醒树木，让森林随节奏生长、摇曳。</p></article>
+          <article class="scene"><span class="num">02 / ORBIT</span><div class="scene-art garden"></div><h3>引力花园</h3><p>频段化作引力，星体沿着轨道运行，彼此牵引。</p></article>
+          <article class="scene"><span class="num">03 / DEEP</span><div class="scene-art deep"></div><h3>深海群落</h3><p>水母、声呐与幽微光点，在深蓝中回应声音。</p></article>
+          <article class="scene"><span class="num">04 / TIDE</span><div class="scene-art night"></div><h3>夜海</h3><p>潮汐缓慢起伏，星尘随高频闪烁，安静而辽阔。</p></article>
+        </div>
+      </section>
+      <section class="section" id="how">
+        <div class="section-head"><div class="eyebrow">From audio to atmosphere</div><h2>声音如何变成风景？</h2><p>在设备本地完成音频特征提取，再把数字信号交给视觉引擎。让变化来自声音本身。</p></div>
+        <div class="flow">
+          <article class="step"><h3>捕捉播放音频</h3><p>通过 Android 系统授权，捕获符合规则的其他应用播放音频。</p></article>
+          <article class="step"><h3>提取声音特征</h3><p>轻量 FFT 分析低频、主体频段、高频与瞬态强度。</p></article>
+          <article class="step"><h3>映射视觉参数</h3><p>把频段能量转换为生长、轨道、光点与潮汐等动态参数。</p></article>
+          <article class="step"><h3>生成实时声景</h3><p>不同场景以各自的视觉语言回应音乐的能量与律动。</p></article>
+        </div>
+      </section>
+      <section class="section" id="poem">
+        <div class="poem">
+          <div><small>EXPERIMENTAL · SOUND TO WORDS</small><h2>听见成诗</h2><p>如果声音不仅能被看见，还能被写下来呢？声屿正在尝试让 LLM 成为另一种感知媒介。</p><p>每隔一段时间，应用将一段声音的统计特征整理成摘要，交给兼容 OpenAI Chat Completions 的模型，生成与当下声景相契合的短诗或文字。</p></div>
+          <blockquote>潮汐在暗处缓缓抬升，<br>星星沿着低音的轨迹坠落。<br>风没有说话，<br>森林却记住了每一次回响。</blockquote>
+        </div>
+      </section>
+      <section class="section">
+        <div class="section-head"><div class="eyebrow">Private by design</div><h2>声音留在设备，选择交给你。</h2></div>
+        <div class="privacy"><div style="font-size:24px;color:var(--mint)">◉</div><div><strong>本地处理，不保存原始录音</strong><p>声屿不使用麦克风录制环境声。原始 PCM 仅在内存中实时处理，不写入文件、不上传。只有主动启用「听见成诗」并配置模型服务后，应用才会发送聚合后的声音统计特征；不会发送原始 PCM 或录音。模型请求会经过你配置的服务商，并可能产生费用。</p></div></div>
+      </section>
+      <section class="section" id="download">
+        <div class="section-head"><div class="eyebrow">Take sound with you</div><h2>让下一段音乐，长出自己的风景。</h2><p>声屿目前处于实验迭代阶段，欢迎体验，也欢迎反馈。</p></div>
+        <div class="actions"><a class="btn primary" href="https://github.com/manxisuo/soundscape-android/actions/workflows/android.yml" target="_blank" rel="noopener">获取最新构建 APK ↗</a><a class="btn secondary" href="https://github.com/manxisuo/soundscape-android" target="_blank" rel="noopener">查看 GitHub 仓库 ↗</a></div>
+        <p class="meta">需要 Android 10（API 29）及以上。下载构建产物需要拥有仓库访问权限；APK 当前通过 GitHub Actions 提供，构建产物保留 30 天。</p>
+        <p class="meta">注意：音频捕获受 Android 系统规则及播放来源应用限制。部分受保护内容、通话、铃声和系统提示音可能无法捕获。</p>
+      </section>
+    </main>
+    <footer><span>© 2026 声屿 Soundscape · A small experiment in listening differently.</span><span><a href="https://github.com/manxisuo/soundscape-android">GitHub</a>　·　<a href="https://github.com/manxisuo/soundscape-android/blob/main/README.md">文档</a></span></footer>
+  </div>
+</body>
+</html>
