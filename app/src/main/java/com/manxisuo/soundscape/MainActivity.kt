@@ -1207,17 +1207,21 @@ private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
         val body = frame.body.coerceIn(0f, 1f)
         val air = frame.air.coerceIn(0f, 1f)
         val beat = frame.beat.coerceIn(0f, 1f)
-        val progress = phase / (2f * PI.toFloat())
+        val progress = (phase / (2f * PI.toFloat())).coerceIn(0f, 1f)
         val groundY = h * .72f
         val unit = (h * .010f).coerceIn(11f, 24f)
-        val runnerX = w * .31f
-        val runRate = 2.3f + body * 2.2f + bass * .8f + beat * 1.4f
+        // Camera follows the runner: he faces and runs toward the right while the course streams left.
+        val runnerX = w * .34f
+        val runRate = 2.7f + body * 1.7f + bass * .55f + beat * .8f
         val runPhase = phase * runRate
+        val stride = sin(runPhase)
+        val strideLiftA = maxOf(0f, stride) * unit * .75f
+        val strideLiftB = maxOf(0f, -stride) * unit * .75f
+        val bodyBob = kotlin.math.abs(sin(runPhase * 2f)) * unit * (.10f + body * .18f)
         val jumpWave = maxOf(0f, sin(phase * (2.2f + body * 1.5f) + .55f))
         val jumpGate = jumpWave * jumpWave * jumpWave * jumpWave
-        val jumpHeight = h * (.012f + beat * .095f) * jumpGate
-        val footY = groundY - jumpHeight
-        val stride = sin(runPhase)
+        val jumpHeight = h * (.008f + beat * .09f) * jumpGate
+        val footY = groundY - jumpHeight - bodyBob
         val animationEnergy = (.25f + body * .48f + beat * .42f).coerceIn(.15f, 1f)
 
         drawRect(
@@ -1236,62 +1240,80 @@ private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
             center = Offset(w * .73f, h * .29f)
         )
 
-        // Tiny stars and distant pixel hills establish a playful night-run world.
-        val stars = Random(441)
+        // The scenery moves in one direction at three distinct parallax speeds.
+        val farShift = (progress * w + sin(phase) * w * .004f).mod(w)
+        val nearShift = (progress * w * 2f + sin(phase * 2f) * w * .006f).mod(w)
+        val farStars = Random(441)
         repeat(76) { index ->
-            val x = stars.nextFloat() * w
-            val y = stars.nextFloat() * h * .48f
+            val baseX = farStars.nextFloat() * w
+            val y = farStars.nextFloat() * h * .48f
+            val x = (baseX - farShift * .28f).mod(w)
             val blink = (.18f + .42f * (.5f + .5f * sin(phase * (1 + index % 4) + index)) + air * .28f)
                 .coerceIn(.08f, .92f)
             val radius = if (index % 10 == 0) 1.7f + air else .7f + air * .6f
             drawCircle(Color(0xFFD9E8D9).copy(alpha = blink), radius, Offset(x, y))
         }
-        val farHill = Path().apply {
-            moveTo(0f, h * .59f)
-            lineTo(w * .12f, h * .46f)
-            lineTo(w * .22f, h * .54f)
-            lineTo(w * .39f, h * .39f)
-            lineTo(w * .56f, h * .55f)
-            lineTo(w * .73f, h * .43f)
-            lineTo(w, h * .57f)
-            lineTo(w, groundY)
-            lineTo(0f, groundY)
-            close()
-        }
-        drawPath(farHill, Color(0xFF243451).copy(alpha = .92f))
-        val nearHill = Path().apply {
-            moveTo(0f, h * .65f)
-            lineTo(w * .18f, h * .56f)
-            lineTo(w * .33f, h * .63f)
-            lineTo(w * .53f, h * .52f)
-            lineTo(w * .70f, h * .62f)
-            lineTo(w * .88f, h * .53f)
-            lineTo(w, h * .59f)
-            lineTo(w, groundY + h * .02f)
-            lineTo(0f, groundY + h * .02f)
-            close()
-        }
-        drawPath(nearHill, Color(0xFF31515A).copy(alpha = .92f))
 
-        // A small pixel moon and distant blocky ruins add landmarks along the route.
-        val moonCenter = Offset(w * .77f, h * .20f)
+        // Distant mountain ridges drift slowly, with the closer ridge moving a little faster.
+        for (tile in -1..2) {
+            val x0 = tile * w - farShift
+            val farHill = Path().apply {
+                moveTo(x0, h * .59f)
+                lineTo(x0 + w * .12f, h * .46f)
+                lineTo(x0 + w * .22f, h * .54f)
+                lineTo(x0 + w * .39f, h * .39f)
+                lineTo(x0 + w * .56f, h * .55f)
+                lineTo(x0 + w * .73f, h * .43f)
+                lineTo(x0 + w, h * .57f)
+                lineTo(x0 + w, groundY)
+                lineTo(x0, groundY)
+                close()
+            }
+            drawPath(farHill, Color(0xFF243451).copy(alpha = .92f))
+        }
+        for (tile in -1..2) {
+            val x0 = tile * w - nearShift
+            val nearHill = Path().apply {
+                moveTo(x0, h * .65f)
+                lineTo(x0 + w * .18f, h * .56f)
+                lineTo(x0 + w * .33f, h * .63f)
+                lineTo(x0 + w * .53f, h * .52f)
+                lineTo(x0 + w * .70f, h * .62f)
+                lineTo(x0 + w * .88f, h * .53f)
+                lineTo(x0 + w, h * .59f)
+                lineTo(x0 + w, groundY + h * .02f)
+                lineTo(x0, groundY + h * .02f)
+                close()
+            }
+            drawPath(nearHill, Color(0xFF31515A).copy(alpha = .92f))
+        }
+
+        // Landmarks share the mountain's slow leftward parallax.
+        val moonX = (w * .77f - farShift * .22f).mod(w)
+        val moonCenter = Offset(moonX, h * .20f)
         drawCircle(Color(0xFFE8D7A8).copy(alpha = .70f + air * .18f), w * .035f, moonCenter)
         drawCircle(Color(0xFFB5C6C0).copy(alpha = .13f), w * (.055f + beat * .015f), moonCenter)
-        val ruinX = w * .58f
+        val ruinX = (w * .58f - nearShift * 1.25f).mod(w)
         drawRect(Color(0xFF172338), Offset(ruinX, h * .53f), Size(w * .12f, h * .09f))
         drawRect(Color(0xFF172338), Offset(ruinX + w * .025f, h * .49f), Size(w * .025f, h * .04f))
         drawRect(Color(0xFF172338), Offset(ruinX + w * .075f, h * .50f), Size(w * .02f, h * .03f))
         drawRect(Color(0xFF9BC9B0).copy(alpha = .42f + air * .25f), Offset(ruinX + w * .035f, h * .56f), Size(w * .012f, h * .024f))
 
-        // The path streams backward to suggest forward motion; bass and beat accelerate it.
-        val trackSpeed = .30f + body * .75f + bass * .22f + beat * .45f
-        val tileWidth = w * .29f
-        val trackShift = (progress * tileWidth * (4f + trackSpeed * 2f)) % tileWidth
+        // The foreground has a strong, steady leftward flow; music modulates its speed subtly.
+        val tileWidth = w * .23f
+        val worldWidth = tileWidth * 14f
+        val speedPulse = sin(phase * 2f) * tileWidth * (.025f + body * .055f + beat * .025f)
+        val frontShift = (progress * worldWidth * 3f + speedPulse).mod(worldWidth)
         drawRect(Color(0xFF101B29), Offset(0f, groundY), Size(w, h - groundY))
         drawRect(Color(0xFF253B43), Offset(0f, groundY), Size(w, h * .018f))
         drawLine(Color(0xFF8CC9B2).copy(alpha = .32f + beat * .25f), Offset(0f, groundY), Offset(w, groundY), strokeWidth = 1.4f + beat * 1.5f)
-        repeat(7) { mark ->
-            val x = mark * (w / 6f) - trackShift
+
+        // Repeated road marks move left with the foreground instead of wobbling in place.
+        val roadPeriod = w * .58f
+        val roadShift = (progress * roadPeriod * 3f + speedPulse * 2f).mod(roadPeriod)
+        val dashSpacing = roadPeriod / 5f
+        repeat(15) { mark ->
+            val x = (mark * dashSpacing - roadShift).mod(roadPeriod)
             drawRect(
                 Color(0xFF8EA99A).copy(alpha = .28f + bass * .20f),
                 Offset(x, groundY + h * .12f),
@@ -1299,33 +1321,47 @@ private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
             )
         }
 
-        // Passing plants, stones and glowing route markers give the runner a changing course.
-        repeat(6) { item ->
-            val x = w + item * tileWidth - trackShift
-            if (x > -tileWidth && x < w + tileWidth) {
+        // Plants, stones and lanterns are anchored to the scrolling world; their roots move left.
+        repeat(14) { item ->
+            val x = (item * tileWidth - frontShift).mod(worldWidth)
+            if (x < w + tileWidth) {
                 val base = groundY + h * .012f
-                when (item % 3) {
+                when (item % 4) {
                     0 -> {
-                        drawRect(Color(0xFF6D9A72), Offset(x, base - unit * 1.15f), Size(unit * .72f, unit * 1.15f))
-                        drawRect(Color(0xFF9FD890), Offset(x - unit * .55f, base - unit * .72f), Size(unit * .55f, unit * .42f))
-                        drawRect(Color(0xFF9FD890), Offset(x + unit * .72f, base - unit * .95f), Size(unit * .48f, unit * .42f))
-                        drawRect(Color(0xFFDAA477), Offset(x + unit * .22f, base - unit * .34f), Size(unit * .2f, unit * .2f))
+                        val sway = sin(runPhase * .22f + item) * unit * (.05f + body * .10f)
+                        drawLine(Color(0xFF88C887), Offset(x, base), Offset(x + sway, base - unit * 1.2f), strokeWidth = unit * .13f, cap = StrokeCap.Round)
+                        drawCircle(Color(0xFFB4E99C), unit * .23f, Offset(x + sway, base - unit * 1.2f))
                     }
                     1 -> {
                         drawRect(Color(0xFF735D57), Offset(x, base - unit * .52f), Size(unit * 1.1f, unit * .52f))
                         drawRect(Color(0xFF9E8877), Offset(x + unit * .15f, base - unit * .50f), Size(unit * .55f, unit * .22f))
                     }
+                    2 -> {
+                        drawRect(Color(0xFF6D9A72), Offset(x, base - unit * 1.15f), Size(unit * .62f, unit * 1.15f))
+                        drawRect(Color(0xFF9FD890), Offset(x - unit * .40f, base - unit * .72f), Size(unit * .40f, unit * .40f))
+                        drawRect(Color(0xFF9FD890), Offset(x + unit * .62f, base - unit * .92f), Size(unit * .42f, unit * .40f))
+                        drawRect(Color(0xFFDAA477), Offset(x + unit * .18f, base - unit * .32f), Size(unit * .18f, unit * .18f))
+                    }
                     else -> {
-                        val postHeight = unit * (1.4f + beat * .7f)
-                        drawRect(Color(0xFF526D70), Offset(x, base - postHeight), Size(unit * .34f, postHeight))
-                        drawRect(Color(0xFFFFD58A).copy(alpha = .62f + air * .28f + beat * .1f), Offset(x - unit * .22f, base - postHeight - unit * .38f), Size(unit * .78f, unit * .48f))
-                        drawCircle(Color(0xFFFFD58A).copy(alpha = .16f + air * .15f), unit * (1.1f + beat), Offset(x + unit * .16f, base - postHeight - unit * .14f))
+                        val postHeight = unit * (1.35f + beat * .35f)
+                        drawRect(Color(0xFF526D70), Offset(x, base - postHeight), Size(unit * .30f, postHeight))
+                        drawRect(Color(0xFFFFD58A).copy(alpha = .62f + air * .28f), Offset(x - unit * .18f, base - postHeight - unit * .35f), Size(unit * .66f, unit * .43f))
+                        drawCircle(Color(0xFFFFD58A).copy(alpha = .16f + air * .15f), unit * .85f, Offset(x + unit * .15f, base - postHeight - unit * .14f))
                     }
                 }
             }
         }
 
-        // Beat-sensitive rings mark footfalls; the landing flashes brighter on strong hits.
+        // A small trail of dust slides left from the runner's planted foot.
+        repeat(12) { particle ->
+            val travel = (progress * w * 3.4f + particle * w * .10f).mod(w * 1.2f)
+            val x = (runnerX - travel).mod(w)
+            val y = groundY - unit * (.16f + particle % 4 * .14f) + sin(phase * 2f + particle) * unit * .08f
+            val alpha = (.10f + body * .16f + beat * .18f).coerceIn(.08f, .42f)
+            drawCircle(Color(0xFFB8D8C2).copy(alpha = alpha), unit * (.06f + air * .035f), Offset(x, y))
+        }
+
+        // The runner stays in the camera's forward lane; his head, torso and eyes face right.
         val shadowAlpha = (.34f - jumpHeight / h * .85f).coerceIn(.08f, .34f)
         drawOval(
             color = Color(0xFF8FE8CB).copy(alpha = shadowAlpha),
@@ -1342,56 +1378,57 @@ private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
             )
         }
 
-        // Original pixel adventurer: the articulated limbs run in rhythm without copying a known character.
         val cell = unit * .48f
-        val headTop = footY - unit * 5.95f
-        val hair = Color(0xFF342B3A)
-        val skin = Color(0xFFFFD2A0)
-        val jacket = Color(0xFF65C9AE)
-        val trim = Color(0xFFFFC66E)
+        val forwardLean = unit * (.20f + animationEnergy * .13f)
+        val hip = Offset(runnerX + forwardLean, footY - unit * 2.0f)
+        val kneeA = Offset(runnerX + forwardLean + stride * unit * .82f, footY - unit * (.92f + strideLiftA * .22f))
+        val footA = Offset(runnerX + forwardLean + stride * unit * 1.30f, footY - strideLiftA)
+        val kneeB = Offset(runnerX + forwardLean - stride * unit * .82f, footY - unit * (.92f + strideLiftB * .22f))
+        val footB = Offset(runnerX + forwardLean - stride * unit * 1.30f, footY - strideLiftB)
         val pants = Color(0xFF526A9B)
         val shoe = Color(0xFFE9F0D4)
-        // legs
-        val hip = Offset(runnerX, footY - unit * 2.05f)
-        val kneeA = Offset(runnerX + stride * unit * .72f, footY - unit * .92f)
-        val footA = Offset(runnerX + stride * unit * 1.28f, footY - unit * .15f)
-        val kneeB = Offset(runnerX - stride * unit * .72f, footY - unit * .92f)
-        val footB = Offset(runnerX - stride * unit * 1.28f, footY - unit * .15f)
-        drawLine(pants, hip, kneeA, strokeWidth = cell * 1.2f, cap = StrokeCap.Square)
-        drawLine(pants, kneeA, footA, strokeWidth = cell * 1.15f, cap = StrokeCap.Square)
-        drawLine(pants, hip, kneeB, strokeWidth = cell * 1.2f, cap = StrokeCap.Square)
-        drawLine(pants, kneeB, footB, strokeWidth = cell * 1.15f, cap = StrokeCap.Square)
+        drawLine(pants, hip, kneeA, strokeWidth = cell * 1.18f, cap = StrokeCap.Square)
+        drawLine(pants, kneeA, footA, strokeWidth = cell * 1.08f, cap = StrokeCap.Square)
+        drawLine(pants, hip, kneeB, strokeWidth = cell * 1.18f, cap = StrokeCap.Square)
+        drawLine(pants, kneeB, footB, strokeWidth = cell * 1.08f, cap = StrokeCap.Square)
         drawLine(shoe, footA, Offset(footA.x + cell * .72f, footA.y), strokeWidth = cell * .72f, cap = StrokeCap.Square)
         drawLine(shoe, footB, Offset(footB.x + cell * .72f, footB.y), strokeWidth = cell * .72f, cap = StrokeCap.Square)
-        // swinging arms
-        val shoulder = Offset(runnerX, footY - unit * 4.35f)
-        val armA = Offset(runnerX + stride * unit * 1.05f, footY - unit * 3.65f)
-        val handA = Offset(runnerX + stride * unit * 1.60f, footY - unit * (3.05f + animationEnergy * .18f))
-        val armB = Offset(runnerX - stride * unit * 1.05f, footY - unit * 3.72f)
-        val handB = Offset(runnerX - stride * unit * 1.60f, footY - unit * 3.12f)
-        drawLine(jacket, shoulder, armA, strokeWidth = cell * 1.25f, cap = StrokeCap.Square)
-        drawLine(skin, armA, handA, strokeWidth = cell * .8f, cap = StrokeCap.Square)
-        drawLine(jacket, shoulder, armB, strokeWidth = cell * 1.25f, cap = StrokeCap.Square)
-        drawLine(skin, armB, handB, strokeWidth = cell * .8f, cap = StrokeCap.Square)
-        // torso, head, hair and a fluttering scarf
-        drawRect(jacket, Offset(runnerX - unit * .72f, footY - unit * 4.55f), Size(unit * 1.44f, unit * 2.15f))
-        drawRect(trim, Offset(runnerX - unit * .72f, footY - unit * 3.82f), Size(unit * 1.44f, unit * .28f))
-        drawRect(skin, Offset(runnerX - unit * .62f, headTop + unit * .25f), Size(unit * 1.24f, unit * 1.45f))
-        drawRect(hair, Offset(runnerX - unit * .72f, headTop), Size(unit * 1.48f, unit * .48f))
-        drawRect(hair, Offset(runnerX - unit * .88f, headTop + unit * .30f), Size(unit * .35f, unit * .82f))
-        drawRect(Color(0xFF26313A), Offset(runnerX + unit * .22f, headTop + unit * .78f), Size(unit * .12f, unit * .12f))
+
+        val shoulder = Offset(runnerX + forwardLean, footY - unit * 4.22f)
+        val armSwing = -stride
+        val elbowA = Offset(runnerX + forwardLean + armSwing * unit * .72f, footY - unit * 3.55f)
+        val handA = Offset(runnerX + forwardLean + armSwing * unit * 1.22f, footY - unit * (3.02f + animationEnergy * .14f))
+        val elbowB = Offset(runnerX + forwardLean - armSwing * unit * .72f, footY - unit * 3.58f)
+        val handB = Offset(runnerX + forwardLean - armSwing * unit * 1.22f, footY - unit * 3.00f)
+        val jacket = Color(0xFF65C9AE)
+        val skin = Color(0xFFFFD2A0)
+        val trim = Color(0xFFFFC66E)
+        drawLine(jacket, shoulder, elbowA, strokeWidth = cell * 1.22f, cap = StrokeCap.Square)
+        drawLine(skin, elbowA, handA, strokeWidth = cell * .78f, cap = StrokeCap.Square)
+        drawLine(jacket, shoulder, elbowB, strokeWidth = cell * 1.22f, cap = StrokeCap.Square)
+        drawLine(skin, elbowB, handB, strokeWidth = cell * .78f, cap = StrokeCap.Square)
+
+        val torsoTop = footY - unit * 4.55f
+        drawRect(jacket, Offset(runnerX - unit * .62f + forwardLean, torsoTop), Size(unit * 1.42f, unit * 2.22f))
+        drawRect(trim, Offset(runnerX - unit * .62f + forwardLean, footY - unit * 3.80f), Size(unit * 1.42f, unit * .26f))
+        val headTop = footY - unit * 6.15f
+        drawRect(skin, Offset(runnerX - unit * .40f + forwardLean, headTop + unit * .28f), Size(unit * 1.18f, unit * 1.44f))
+        drawRect(Color(0xFF342B3A), Offset(runnerX - unit * .50f + forwardLean, headTop), Size(unit * 1.35f, unit * .50f))
+        drawRect(Color(0xFF342B3A), Offset(runnerX - unit * .64f + forwardLean, headTop + unit * .30f), Size(unit * .32f, unit * .83f))
+        drawRect(Color(0xFF26313A), Offset(runnerX + unit * .48f + forwardLean, headTop + unit * .78f), Size(unit * .12f, unit * .12f))
+
+        // A short scarf streams behind him; air-band energy makes it flutter.
         val scarfEnd = Offset(
-            runnerX - unit * (1.25f + body * 1.45f + beat * .8f),
-            footY - unit * (4.2f + sin(runPhase * .7f) * (.28f + air * .35f))
+            runnerX - unit * (1.10f + body * 1.0f + beat * .60f) + forwardLean,
+            footY - unit * (4.05f + sin(runPhase * .7f) * (.22f + air * .28f))
         )
-        drawLine(trim, Offset(runnerX - unit * .55f, footY - unit * 4.05f), scarfEnd, strokeWidth = cell * (.65f + air * .2f), cap = StrokeCap.Square)
+        drawLine(trim, Offset(runnerX - unit * .50f + forwardLean, footY - unit * 4.05f), scarfEnd, strokeWidth = cell * (.65f + air * .2f), cap = StrokeCap.Square)
         if (air > .08f || beat > .08f) {
             repeat(12) { spark ->
-                val x = runnerX - unit * (1.8f + (spark % 4) * .55f) - progress * w * (.12f + body * .25f)
-                val y = footY - unit * (.3f + (spark % 5) * .55f) + sin(phase * (1 + spark % 3) + spark) * unit * .4f
-                val wrappedX = x.mod(w)
+                val x = (runnerX - unit * (1.6f + (spark % 4) * .5f) - progress * w * 3f).mod(w)
+                val y = footY - unit * (.3f + (spark % 5) * .55f) + sin(phase * (1 + spark % 3) + spark) * unit * .3f
                 val alpha = (.18f + air * .34f + beat * .30f).coerceIn(.12f, .8f)
-                drawCircle(Color(0xFFFFD58A).copy(alpha = alpha), unit * (.055f + air * .035f), Offset(wrappedX, y))
+                drawCircle(Color(0xFFFFD58A).copy(alpha = alpha), unit * (.055f + air * .035f), Offset(x, y))
             }
         }
     }
