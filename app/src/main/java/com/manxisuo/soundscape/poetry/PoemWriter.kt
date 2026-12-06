@@ -1,0 +1,156 @@
+package com.manxisuo.soundscape.poetry
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class SoundSummary(
+    val tempo: String,
+    val energy: String,
+    val bass: String,
+    val brightness: String,
+    val pulse: String,
+    val motion: String,
+) {
+    fun toPromptText(): String = """
+        节奏：$tempo
+        能量变化：$energy
+        低频：$bass
+        高频明暗：$brightness
+        节拍感：$pulse
+        这一段的走向：$motion
+    """.trimIndent()
+}
+
+/** Stores the user's API key encrypted by a non-exportable Android Keystore key. */
+class LlmSettings(context: Context) {
+    private val prefs = context.getSharedPreferences("soundscape_llm", Context.MODE_PRIVATE)
+    private val secretPrefs = context.getSharedPreferences("soundscape_secret", Context.MODE_PRIVATE)
+
+    var baseUrl: String
+        get() = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+        set(value) { prefs.edit().putString(KEY_BASE_URL, value.trim().trimEnd('/')).apply() }
+
+    var model: String
+        get() = prefs.getString(KEY_MODEL, DEFAULT_MODEL) ?: DEFAULT_MODEL
+        set(value) { prefs.edit().putString(KEY_MODEL, value.trim()).apply() }
+
+    fun hasApiKey(): Boolean = !readApiKey().isNullOrBlank()
+
+    fun saveApiKey(value: String) {
+        val key = value.trim()
+        if (key.isEmpty()) {
+            secretPrefs.edit().remove(KEY_API_KEY).apply()
+            return
+        }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        val encrypted = cipher.doFinal(key.toByteArray(Charsets.UTF_8))
+        val packed = cipher.iv + encrypted
+        secretPrefs.edit().putString(KEY_API_KEY, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+    }
+
+    fun readApiKey(): String? = runCatching {
+        val packed = Base64.decode(secretPrefs.getString(KEY_API_KEY, null), Base64.NO_WRAP)
+        require(packed.size > GCM_IV_BYTES)
+        val iv = packed.copyOfRange(0, GCM_IV_BYTES)
+        val ciphertext = packed.copyOfRange(GCM_IV_BYTES, packed.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+        String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    }.getOrNull()
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        val keyStore = java.security.KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
+            init(
+                KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build(),
+            )
+            generateKey()
+        }
+    }
+
+    companion object {
+        const val DEFAULT_BASE_URL = "https://api.openai.com/v1"
+        const val DEFAULT_MODEL = "gpt-4o-mini"
+        private const val KEY_BASE_URL = "base_url"
+        private const val KEY_MODEL = "model"
+        private const val KEY_API_KEY = "api_key_gcm"
+        private const val KEY_ALIAS = "soundscape_llm_api_key"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_IV_BYTES = 12
+        private const val GCM_TAG_BITS = 128
+    }
+}
+
+object PoemWriter {
+    suspend fun write(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        summary: SoundSummary,
+        previousPoem: String,
+    ): String = withContext(Dispatchers.IO) {
+        require(baseUrl.startsWith("https://", ignoreCase = true)) { "接口地址必须使用 HTTPS" }
+        require(model.isNotBlank()) { "请填写模型名称" }
+        val endpoint = baseUrl.trim().trimEnd('/') + "/chat/completions"
+        val instruction = """
+            你是一位把声音转化为中文诗句的诗人。根据给出的本地音频统计特征，写一段与声音的节奏、明暗和能量变化相呼应的短诗。
+            规则：只输出诗句，2 至 4 行，总长不超过 60 个汉字；语言具体、含蓄、有画面感，避免解释分析，避免声称知道歌曲名称、歌词或确切情绪。
+            上一段文字（保持意象连贯，但不要重复）：${previousPoem.ifBlank { "无，这是开篇。" }}
+            当前 15 秒的声音特征：
+            ${summary.toPromptText()}
+        """.trimIndent()
+        val payload = JSONObject()
+            .put("model", model)
+            .put("temperature", 0.9)
+            .put("max_tokens", 120)
+            .put("stream", false)
+            .put("messages", JSONArray()
+                .put(JSONObject().put("role", "system").put("content", "按要求创作短诗，不输出其他内容。"))
+                .put(JSONObject().put("role", "user").put("content", instruction)))
+
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15_000
+            readTimeout = 25_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) {
+                val detail = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
+                throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "LLM 请求失败（HTTP $status）")
+            }
+            val text = JSONObject(body).getJSONArray("choices")
+                .getJSONObject(0).getJSONObject("message").getString("content").trim()
+            text.takeIf { it.isNotBlank() } ?: throw IllegalStateException("模型没有返回诗句")
+        } finally {
+            connection.disconnect()
+        }
+    }
+}

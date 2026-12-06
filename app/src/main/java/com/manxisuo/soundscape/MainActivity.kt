@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,17 +42,22 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -71,6 +77,11 @@ import androidx.core.content.ContextCompat
 import com.manxisuo.soundscape.audio.AudioFrame
 import com.manxisuo.soundscape.audio.AudioVisualState
 import com.manxisuo.soundscape.audio.PlaybackCaptureService
+import com.manxisuo.soundscape.poetry.LlmSettings
+import com.manxisuo.soundscape.poetry.PoemWriter
+import com.manxisuo.soundscape.poetry.SoundSummary
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -152,6 +163,55 @@ private enum class SoundScene(
 @Composable
 private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () -> Unit) {
     var selectedScene by remember { mutableStateOf(SoundScene.FOREST) }
+    val context = LocalContext.current
+    val llmSettings = remember(context) { LlmSettings(context) }
+    var hasLlmKey by remember { mutableStateOf(llmSettings.hasApiKey()) }
+    var showLlmSettings by remember { mutableStateOf(false) }
+    var apiBaseUrl by remember { mutableStateOf(llmSettings.baseUrl) }
+    var apiModel by remember { mutableStateOf(llmSettings.model) }
+    var apiKeyDraft by remember { mutableStateOf("") }
+    var poem by remember { mutableStateOf("") }
+    var poemStatus by remember { mutableStateOf("开始感应后，声音会写成诗") }
+    var previousPoem by remember { mutableStateOf("") }
+
+    LaunchedEffect(frame.active, hasLlmKey, apiBaseUrl, apiModel) {
+        if (!frame.active) {
+            poemStatus = if (hasLlmKey) "开始感应后，声音会写成诗" else "配置 LLM 后，让声音成为诗句"
+            return@LaunchedEffect
+        }
+        if (!hasLlmKey) {
+            poemStatus = "先配置 LLM 接口，声音特征只在本机分析"
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            poemStatus = "聆听这一段声音…"
+            val segment = mutableListOf<AudioFrame>()
+            repeat(15) {
+                delay(1_000)
+                val current = AudioVisualState.frames.value
+                if (current.active && current.level >= .003f) segment += current
+            }
+            if (segment.size < 6) {
+                poemStatus = "等待可捕获的音乐或视频声音…"
+                continue
+            }
+            val summary = summarizeSound(segment)
+            poemStatus = "正在把声音写成诗…"
+            try {
+                poem = PoemWriter.write(
+                    apiBaseUrl,
+                    llmSettings.readApiKey() ?: error("本机密钥无法解密，请重新保存"),
+                    apiModel,
+                    summary,
+                    previousPoem,
+                )
+                previousPoem = poem
+                poemStatus = "根据最近 15 秒的声音特征生成"
+            } catch (error: Exception) {
+                poemStatus = "生成失败：${error.message.orEmpty().take(70)}"
+            }
+        }
+    }
     val transition = rememberInfiniteTransition(label = "ambient motion")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -174,18 +234,21 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
                     Text("S O U N D S C A P E", color = muted.copy(alpha = .68f), fontSize = 8.sp, letterSpacing = 1.8.sp)
                 }
                 Spacer(Modifier.weight(1f))
-                if (frame.active) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(teal))
-                        Text("  正在感应", color = teal, fontSize = 12.sp)
-                    }
-                } else {
-                    Text("场景 · ${selectedScene.ordinal + 1}", color = muted.copy(alpha = .78f), fontSize = 11.sp, letterSpacing = 1.sp)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(if (frame.active) "● 正在感应" else "场景 · ${selectedScene.ordinal + 1}", color = if (frame.active) teal else muted.copy(alpha = .78f), fontSize = 11.sp, letterSpacing = .5.sp)
+                    Text(
+                        if (hasLlmKey) "LLM 设置" else "配置 LLM",
+                        color = if (hasLlmKey) muted else teal,
+                        fontSize = 11.sp,
+                        modifier = Modifier.clickable { apiKeyDraft = ""; showLlmSettings = true }.padding(top = 6.dp)
+                    )
                 }
             }
             Spacer(Modifier.height(28.dp))
             SceneSelector(selectedScene) { selectedScene = it }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(.55f))
+            PoemPanel(poem, poemStatus, hasLlmKey, onConfigure = { apiKeyDraft = ""; showLlmSettings = true })
+            Spacer(Modifier.weight(.55f))
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Text(if (frame.active) "声音正在塑造" else selectedScene.headline, color = ivory, fontSize = 26.sp, fontWeight = FontWeight.Light, letterSpacing = 1.2.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
@@ -217,6 +280,108 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
             }
         }
     }
+    if (showLlmSettings) {
+        AlertDialog(
+            onDismissRequest = { showLlmSettings = false },
+            title = { Text("配置诗句生成") },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("启用后聆听期间每 15 秒请求一次。只发送音频特征摘要，不发送原始声音；模型调用会产生费用。接口需兼容 OpenAI Chat Completions，并使用 HTTPS。", fontSize = 12.sp, color = muted)
+                    OutlinedTextField(value = apiBaseUrl, onValueChange = { apiBaseUrl = it }, label = { Text("接口地址（不含 /chat/completions）") }, singleLine = true)
+                    OutlinedTextField(value = apiModel, onValueChange = { apiModel = it }, label = { Text("模型") }, singleLine = true)
+                    OutlinedTextField(value = apiKeyDraft, onValueChange = { apiKeyDraft = it }, label = { Text(if (hasLlmKey) "API Key（留空保留已保存密钥）" else "API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    if (hasLlmKey) {
+                        Text("密钥已使用 Android Keystore 加密保存在本机。", fontSize = 11.sp, color = muted)
+                        Text("清除本机密钥", color = Color(0xFFE5A9A9), fontSize = 12.sp, modifier = Modifier.clickable {
+                            llmSettings.saveApiKey("")
+                            hasLlmKey = false
+                            apiKeyDraft = ""
+                        }.padding(vertical = 4.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    llmSettings.baseUrl = apiBaseUrl
+                    llmSettings.model = apiModel
+                    if (apiKeyDraft.isNotBlank()) llmSettings.saveApiKey(apiKeyDraft)
+                    hasLlmKey = llmSettings.hasApiKey()
+                    apiKeyDraft = ""
+                    showLlmSettings = false
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { showLlmSettings = false }) { Text("取消") } }
+        )
+    }
+}
+
+@Composable
+private fun PoemPanel(poem: String, status: String, configured: Boolean, onConfigure: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0x241A2230)).padding(horizontal = 22.dp, vertical = 15.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("SOUND · POEM", color = teal.copy(alpha = .78f), fontSize = 9.sp, letterSpacing = 2.4.sp)
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.animation.Crossfade(targetState = poem, label = "poem transition") { text ->
+            Text(
+                text.ifBlank { status },
+                color = if (text.isBlank()) muted.copy(alpha = if (configured) .82f else .95f) else ivory,
+                fontSize = if (text.isBlank()) 11.sp else 16.sp,
+                lineHeight = 25.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().then(if (!configured) Modifier.clickable(onClick = onConfigure) else Modifier)
+            )
+        }
+        if (poem.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(status, color = muted.copy(alpha = .62f), fontSize = 9.sp, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+private fun summarizeSound(samples: List<AudioFrame>): SoundSummary {
+    fun mean(part: List<AudioFrame>, pick: (AudioFrame) -> Float): Float =
+        if (part.isEmpty()) 0f else part.sumOf { pick(it).toDouble() }.toFloat() / part.size
+    val fifth = (samples.size / 5).coerceAtLeast(1)
+    val first = mean(samples.take(fifth), AudioFrame::level)
+    val last = mean(samples.takeLast(fifth), AudioFrame::level)
+    val level = mean(samples, AudioFrame::level)
+    val bass = mean(samples, AudioFrame::bass)
+    val body = mean(samples, AudioFrame::body)
+    val air = mean(samples, AudioFrame::air)
+    val pulse = mean(samples, AudioFrame::beat)
+    val delta = last - first
+    val motion = when {
+        delta > .025f -> "由弱渐强"
+        delta < -.025f -> "由强渐弱"
+        else -> "整体平稳，有细微起伏"
+    }
+    return SoundSummary(
+        tempo = when {
+            pulse > .22f -> "脉冲鲜明，节拍感较强"
+            pulse > .09f -> "节奏适中，律动柔和"
+            else -> "脉冲稀疏，整体舒展"
+        },
+        energy = when {
+            level > .18f -> "能量充沛"
+            level > .06f -> "能量中等"
+            else -> "能量轻柔"
+        },
+        bass = when {
+            bass > body * 1.15f -> "低沉、厚实"
+            bass < body * .72f -> "轻盈，低频克制"
+            else -> "温和，与中频相融"
+        },
+        brightness = when {
+            air > body * .9f -> "明亮，带细碎高频"
+            air < body * .35f -> "柔暗、圆润"
+            else -> "明暗均衡"
+        },
+        pulse = "瞬态强度 ${"%.2f".format(java.util.Locale.US, pulse)}，不是精确 BPM",
+        motion = motion,
+    )
 }
 
 @Composable
@@ -526,3 +691,4 @@ private fun DeepSeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = 
         }
     }
 }
+
