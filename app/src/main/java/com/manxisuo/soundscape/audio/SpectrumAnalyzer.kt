@@ -1,12 +1,10 @@
 package com.manxisuo.soundscape.audio
 
 import kotlin.math.PI
-import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.ln
 
 /** Small radix-2 FFT and smoothed perceptual band meter for live rendering. */
 internal class SpectrumAnalyzer(private val sampleRate: Int) {
@@ -35,9 +33,11 @@ internal class SpectrumAnalyzer(private val sampleRate: Int) {
         }
         fft()
         val level = sqrt(rmsSum / n).toFloat().coerceIn(0f, 1f)
-        val bass = band(35.0, 220.0)
-        val body = band(220.0, 2_000.0)
-        val air = band(2_000.0, 10_000.0)
+        // FFT output grows with the window size. Normalize it before converting
+        // to dB; otherwise even ordinary playback clips every band at 1.0.
+        val bass = band(35.0, 220.0, floorDb = -54.0)
+        val body = band(220.0, 2_000.0, floorDb = -57.0)
+        val air = band(2_000.0, 10_000.0, floorDb = -63.0)
         smoothLevel = smooth(smoothLevel, level, 0.30f)
         smoothBass = smooth(smoothBass, bass, 0.34f)
         smoothBody = smooth(smoothBody, body, 0.26f)
@@ -48,18 +48,23 @@ internal class SpectrumAnalyzer(private val sampleRate: Int) {
         return AudioFrame(true, smoothLevel, smoothBass, smoothBody, smoothAir, beat)
     }
 
-    private fun band(fromHz: Double, toHz: Double): Float {
+    private fun band(fromHz: Double, toHz: Double, floorDb: Double): Float {
         val first = (fromHz * n / sampleRate).toInt().coerceAtLeast(1)
         val last = (toHz * n / sampleRate).toInt().coerceAtMost(n / 2 - 1)
         var total = 0.0
         var count = 0
         for (bin in first..last) {
-            val magnitude = hypot(real[bin], imag[bin])
-            total += magnitude * magnitude
+            total += real[bin] * real[bin] + imag[bin] * imag[bin]
             count++
         }
-        val rms = if (count == 0) 0.0 else sqrt(total / count)
-        return (ln(1.0 + rms * 42.0) / ln(43.0)).toFloat().coerceIn(0f, 1f)
+        if (count == 0 || total <= 1e-16) return 0f
+
+        // Convert the unscaled FFT-bin RMS back to an approximate signal
+        // amplitude. A logarithmic dB window preserves useful movement across
+        // quiet and loud material without pinning every band at the ceiling.
+        val amplitude = sqrt(total / count) / (n / 2.0)
+        val db = 20.0 * ln(amplitude) / ln(10.0)
+        return ((db - floorDb) / 34.0).toFloat().coerceIn(0f, 1f)
     }
 
     private fun smooth(old: Float, value: Float, attack: Float) = old + (value - old) * attack

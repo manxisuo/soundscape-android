@@ -200,7 +200,7 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
 private fun BandPill(name: String, value: Float) {
     Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x2AFFFFFF)).padding(horizontal = 11.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, color = muted, fontSize = 10.sp)
-        Text("  ${((value * 100).toInt()).coerceIn(0, 99)}", color = ivory, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        Text("  ${((value * 100).toInt()).coerceIn(0, 100)}", color = ivory, fontSize = 10.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -217,14 +217,29 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Mo
         repeat(82) { index ->
             val x = random.nextFloat() * w
             val y = random.nextFloat() * h * .65f
-            val twinkle = .32f + .38f * (0.5f + 0.5f * sin(phase * (0.35f + index % 5 * .08f) + index))
-            val radius = if (index % 9 == 0) 1.7f else .8f
+            val twinkle = (.12f + .30f * (0.5f + 0.5f * sin(phase * (0.35f + index % 5 * .08f) + index)) + frame.air * .30f + pulse * .42f * (index % 4 * .18f + .28f)).coerceIn(0f, .96f)
+            val radius = (if (index % 9 == 0) 1.7f else .8f) + frame.air * .9f + pulse * (index % 3 * .45f)
             drawCircle(Color(0xFFCDE7E6).copy(alpha = twinkle), radius, Offset(x, y))
         }
         // A soft moon-like light follows the overall energy.
         val glowCenter = Offset(w * .52f, h * .55f)
-        drawCircle(Brush.radialGradient(listOf(Color(0xFFE0D9C2).copy(alpha = .16f + frame.level * .14f), Color(0xFF9CD8D0).copy(alpha = .08f), Color.Transparent), center = glowCenter, radius = w * (.42f + pulse * .035f)), radius = w * .42f, center = glowCenter)
-        drawCircle(Color(0xFFECE5D3).copy(alpha = .75f), radius = 2.2f + pulse * 1.2f, center = Offset(w * .52f, h * .455f))
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFE0D9C2).copy(alpha = .12f + frame.level * .12f + frame.bass * .13f + frame.air * .12f + pulse * .18f), Color(0xFF9CD8D0).copy(alpha = .06f + frame.body * .10f), Color.Transparent), center = glowCenter, radius = w * (.38f + frame.bass * .08f + pulse * .07f)), radius = w * (.38f + frame.bass * .08f + pulse * .07f), center = glowCenter)
+        drawCircle(Color(0xFFECE5D3).copy(alpha = .55f + frame.air * .25f + pulse * .2f), radius = 2.1f + pulse * 3.2f + frame.bass * 1.4f, center = Offset(w * .52f, h * .455f))
+
+        // Air-band energy becomes fine aurora sparks; bass hits briefly stretch
+        // their trails, giving high frequencies and transients a distinct voice.
+        repeat(34) { index ->
+            val seed = Random(index * 71 + 13)
+            val baseX = seed.nextFloat() * w
+            val baseY = h * (.28f + seed.nextFloat() * .34f)
+            val drift = phase * (3f + frame.air * 32f) * (if (index % 2 == 0) 1f else -1f)
+            val x = (baseX + drift + w) % w
+            val y = baseY + sin(phase * .8f + index * 1.7f) * (3f + frame.air * 14f)
+            val shimmer = (.08f + frame.air * .60f + pulse * .36f * (index % 5 * .12f + .35f)).coerceIn(0f, .9f)
+            val tail = 3f + frame.air * 18f + pulse * 25f
+            drawLine(Color(0xFFB8F2E4).copy(alpha = shimmer * .7f), Offset(x, y), Offset(x - tail * .25f, y - tail), strokeWidth = .7f + frame.air * .7f + pulse)
+            drawCircle(Color(0xFFE3FFF6).copy(alpha = shimmer), radius = .7f + frame.air * 1.4f + pulse * .8f, center = Offset(x, y))
+        }
 
         val horizon = h * .62f
         fun ridge(layer: Int, amplitude: Float, base: Float, color: Color, alpha: Float, phaseOffset: Float) {
@@ -235,7 +250,7 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Mo
                 val t = i.toFloat() / points
                 val swell = sin(t * 2.7f * PI.toFloat() + phase * (.35f + layer * .08f) + phaseOffset)
                 val ripple = sin(t * 7.4f * PI.toFloat() - phase * .7f + phaseOffset * 2f)
-                val music = (frame.bass * 23f + frame.body * 15f) * sin(t * 4f * PI.toFloat() + phase)
+                val music = (frame.bass * 48f + frame.body * 36f + frame.air * 18f + pulse * 58f) * sin(t * 4f * PI.toFloat() + phase)
                 val y = base + swell * amplitude * (1f + frame.bass * .45f) + ripple * amplitude * .24f + music
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
@@ -247,22 +262,22 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Mo
             for (i in 0..points) {
                 val x = w * i / points
                 val t = i.toFloat() / points
-                val y = base + sin(t * 2.7f * PI.toFloat() + phase * (.35f + layer * .08f) + phaseOffset) * amplitude * (1f + frame.bass * .45f) + sin(t * 7.4f * PI.toFloat() - phase * .7f + phaseOffset * 2f) * amplitude * .24f + (frame.bass * 23f + frame.body * 15f) * sin(t * 4f * PI.toFloat() + phase)
+                val y = base + sin(t * 2.7f * PI.toFloat() + phase * (.35f + layer * .08f) + phaseOffset) * amplitude * (1f + frame.bass * .65f) + sin(t * 7.4f * PI.toFloat() - phase * .7f + phaseOffset * 2f) * amplitude * (.24f + frame.air * .28f) + (frame.bass * 48f + frame.body * 36f + frame.air * 18f + pulse * 58f) * sin(t * 4f * PI.toFloat() + phase)
                 if (i == 0) crest.moveTo(x, y) else crest.lineTo(x, y)
             }
             drawPath(crest, color.copy(alpha = alpha * .65f), style = Stroke(width = if (layer == 2) 1.8f else 1.1f, cap = StrokeCap.Round))
         }
         ridge(0, h * .045f, horizon - h * .10f, Color(0xFF30485A), .55f, 1.2f)
         ridge(1, h * .055f, horizon - h * .025f, Color(0xFF436F78), .47f, 3.1f)
-        ridge(2, h * (.050f + frame.body * .025f + pulse * .02f), horizon + h * .055f, Color(0xFF82BFB2), .66f, 5.4f)
+        ridge(2, h * (.050f + frame.body * .035f + pulse * .045f + frame.air * .02f), horizon + h * .055f, Color(0xFF82BFB2), .66f, 5.4f)
 
         // Tiny glints form a low, calm tide line.
         repeat(24) { i ->
             val t = i / 23f
             val x = t * w
-            val y = horizon + h * .15f + sin(t * 8f * PI.toFloat() + phase * 1.4f) * (4f + frame.bass * 11f)
+            val y = horizon + h * .15f + sin(t * 8f * PI.toFloat() + phase * 1.4f) * (5f + frame.bass * 19f + pulse * 15f)
             val spread = (1f - t) * .35f + .12f
-            drawLine(Color(0xFFBCE9DC).copy(alpha = .10f + frame.air * .13f), Offset(x - w * .018f, y), Offset(x + w * spread, y), strokeWidth = .7f)
+            drawLine(Color(0xFFBCE9DC).copy(alpha = .08f + frame.air * .28f + pulse * .15f), Offset(x - w * .018f, y), Offset(x + w * spread, y), strokeWidth = .7f + frame.air * .5f)
         }
     }
 }

@@ -7,6 +7,7 @@
 - Android 10（API 29）及以上。
 - 使用 Android `MediaProjection` 系统授权和 `AudioPlaybackCapture` 捕捉其他应用播放的音频。
 - 用轻量 FFT 提取频段能量；原始 PCM 只在内存中实时处理，不写入文件、不上传。
+- 使用按频段设置的 dB 动态范围，避免音量或 FFT 窗长把所有读数推到饱和；低频、主体频段、高频分别映射到潮汐起伏、山脊形变和星尘闪烁。
 - Compose Canvas 绘制连续的夜海声景；频段能量和低频瞬态驱动潮汐起伏、光晕和细节。
 - GitHub Actions 在推送到 `main` 或手动触发时构建 debug APK，并作为 Actions artifact 保留 30 天。
 
