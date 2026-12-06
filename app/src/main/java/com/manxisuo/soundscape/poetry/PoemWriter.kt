@@ -33,6 +33,19 @@ data class SoundSummary(
     """.trimIndent()
 }
 
+enum class PoemStyle(val label: String, val instruction: String) {
+    FREE("自由诗", "写成凝练的现代自由诗，重视画面与节奏，不拘固定格律。"),
+    QUATRAIN("绝句", "写成四句短诗，尽量有起承转合和韵脚；不必强行模拟平仄。"),
+    REGULATED("律诗", "写成八句五言或七言的律诗，注意对仗与押韵；若难以兼顾，优先保持自然通顺。"),
+    ZHIMEI("知音体", "写成知音式抒情短诗：情感浓烈、善用设问与转折，有故事感但避免标题党和矫情。"),
+    MISTY("朦胧诗", "采用朦胧诗气质，以象征、跳跃联想和留白营造意境，不直接解释声音或情绪。"),
+    SONG_CI("宋词", "写成有宋词婉转节奏的短章，可借用长短句和古典意象；不必套用具体词牌或强求严格词谱。"),
+    CHU_CI("楚辞", "写成两至三句楚辞气质的短章，使用瑰丽想象、香草美人或自然意象，可适度使用“兮”，不要堆砌典故。"),
+    ZEN("禅偈", "写成简短禅偈，以日常景物呈现静观与顿悟，不说教、不解释，语言清澈。"),
+    SHAKESPEARE("莎士比亚风格", "写成带有莎士比亚戏剧诗气质的中文短诗：庄严、比喻鲜明，可有时间、命运、光与暗的张力；不引用原作。"),
+    HAIKU("俳句", "写成三行中文俳句，尽量采用五、七、五字节奏，并融入一个季节或自然意象；不添加说明。"),
+}
+
 /** Stores the user's API key encrypted by a non-exportable Android Keystore key. */
 class LlmSettings(context: Context) {
     private val prefs = context.getSharedPreferences("soundscape_llm", Context.MODE_PRIVATE)
@@ -45,6 +58,15 @@ class LlmSettings(context: Context) {
     var model: String
         get() = prefs.getString(KEY_MODEL, DEFAULT_MODEL) ?: DEFAULT_MODEL
         set(value) { prefs.edit().putString(KEY_MODEL, value.trim()).apply() }
+
+    var poemStyle: PoemStyle
+        get() = runCatching { PoemStyle.valueOf(prefs.getString(KEY_POEM_STYLE, PoemStyle.FREE.name) ?: PoemStyle.FREE.name) }
+            .getOrDefault(PoemStyle.FREE)
+        set(value) { prefs.edit().putString(KEY_POEM_STYLE, value.name).apply() }
+
+    var minimumAudioLevel: Float
+        get() = prefs.getFloat(KEY_MIN_AUDIO_LEVEL, DEFAULT_MIN_AUDIO_LEVEL).coerceIn(MIN_AUDIO_LEVEL_RANGE)
+        set(value) { prefs.edit().putFloat(KEY_MIN_AUDIO_LEVEL, value.coerceIn(MIN_AUDIO_LEVEL_RANGE)).apply() }
 
     fun hasApiKey(): Boolean = !readApiKey().isNullOrBlank()
 
@@ -91,8 +113,12 @@ class LlmSettings(context: Context) {
     companion object {
         const val DEFAULT_BASE_URL = "https://api.openai.com/v1"
         const val DEFAULT_MODEL = "gpt-4o-mini"
+        const val DEFAULT_MIN_AUDIO_LEVEL = 0.003f
+        val MIN_AUDIO_LEVEL_RANGE = 0.0001f..0.02f
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_MODEL = "model"
+        private const val KEY_POEM_STYLE = "poem_style"
+        private const val KEY_MIN_AUDIO_LEVEL = "minimum_audio_level"
         private const val KEY_API_KEY = "api_key_gcm"
         private const val KEY_ALIAS = "soundscape_llm_api_key"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -109,13 +135,15 @@ object PoemWriter {
         model: String,
         summary: SoundSummary,
         previousPoem: String,
+        style: PoemStyle = PoemStyle.FREE,
     ): String = withContext(Dispatchers.IO) {
         require(baseUrl.startsWith("https://", ignoreCase = true)) { "接口地址必须使用 HTTPS" }
         require(model.isNotBlank()) { "请填写模型名称" }
         val endpoint = baseUrl.trim().trimEnd('/') + "/chat/completions"
         val instruction = """
             你是一位把声音转化为中文诗句的诗人。根据给出的本地音频统计特征，写一段与声音的节奏、明暗和能量变化相呼应的短诗。
-            规则：只输出诗句，2 至 4 行，总长不超过 60 个汉字；语言具体、含蓄、有画面感，避免解释分析，避免声称知道歌曲名称、歌词或确切情绪。
+            诗体：${style.label}。${style.instruction}
+            通用规则：只输出诗句，不超过 8 行、80 个汉字；语言具体、有画面感，避免解释分析，避免声称知道歌曲名称、歌词或确切情绪。优先遵循所选诗体的行数与结构。
             上一段文字（保持意象连贯，但不要重复）：${previousPoem.ifBlank { "无，这是开篇。" }}
             当前 15 秒的声音特征：
             ${summary.toPromptText()}

@@ -41,10 +41,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,6 +81,7 @@ import com.manxisuo.soundscape.audio.AudioFrame
 import com.manxisuo.soundscape.audio.AudioVisualState
 import com.manxisuo.soundscape.audio.PlaybackCaptureService
 import com.manxisuo.soundscape.poetry.LlmSettings
+import com.manxisuo.soundscape.poetry.PoemStyle
 import com.manxisuo.soundscape.poetry.PoemWriter
 import com.manxisuo.soundscape.poetry.SoundSummary
 import kotlinx.coroutines.delay
@@ -169,12 +173,17 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
     var showLlmSettings by remember { mutableStateOf(false) }
     var apiBaseUrl by remember { mutableStateOf(llmSettings.baseUrl) }
     var apiModel by remember { mutableStateOf(llmSettings.model) }
+    var poemStyle by remember { mutableStateOf(llmSettings.poemStyle) }
+    var activePoemStyle by remember { mutableStateOf(llmSettings.poemStyle) }
+    var minimumAudioLevel by remember { mutableStateOf(llmSettings.minimumAudioLevel) }
+    var activeMinimumAudioLevel by remember { mutableStateOf(llmSettings.minimumAudioLevel) }
+    var poemStyleMenuExpanded by remember { mutableStateOf(false) }
     var apiKeyDraft by remember { mutableStateOf("") }
     var poem by remember { mutableStateOf("") }
     var poemStatus by remember { mutableStateOf("开始感应后，声音会写成诗") }
     var previousPoem by remember { mutableStateOf("") }
 
-    LaunchedEffect(frame.active, hasLlmKey, apiBaseUrl, apiModel) {
+    LaunchedEffect(frame.active, hasLlmKey, apiBaseUrl, apiModel, activePoemStyle, activeMinimumAudioLevel) {
         if (!frame.active) {
             poemStatus = if (hasLlmKey) "开始感应后，声音会写成诗" else "配置 LLM 后，让声音成为诗句"
             return@LaunchedEffect
@@ -189,7 +198,7 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
             repeat(15) {
                 delay(1_000)
                 val current = AudioVisualState.frames.value
-                if (current.active && current.level >= .003f) segment += current
+                if (current.active && current.level >= activeMinimumAudioLevel) segment += current
             }
             if (segment.size < 6) {
                 poemStatus = "等待可捕获的音乐或视频声音…"
@@ -204,6 +213,7 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
                     apiModel,
                     summary,
                     previousPoem,
+                    activePoemStyle,
                 )
                 previousPoem = poem
                 poemStatus = "根据最近 15 秒的声音特征生成"
@@ -289,6 +299,42 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
                     Text("启用后聆听期间每 15 秒请求一次。只发送音频特征摘要，不发送原始声音；模型调用会产生费用。接口需兼容 OpenAI Chat Completions，并使用 HTTPS。", fontSize = 12.sp, color = muted)
                     OutlinedTextField(value = apiBaseUrl, onValueChange = { apiBaseUrl = it }, label = { Text("接口地址（不含 /chat/completions）") }, singleLine = true)
                     OutlinedTextField(value = apiModel, onValueChange = { apiModel = it }, label = { Text("模型") }, singleLine = true)
+                    Text("诗体", color = muted, fontSize = 12.sp)
+                    Box {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable { poemStyleMenuExpanded = true },
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF25283A),
+                        ) {
+                            Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(poemStyle.label, color = ivory, fontSize = 14.sp)
+                                Spacer(Modifier.weight(1f))
+                                Text("⌄", color = muted, fontSize = 16.sp)
+                            }
+                        }
+                        DropdownMenu(expanded = poemStyleMenuExpanded, onDismissRequest = { poemStyleMenuExpanded = false }) {
+                            PoemStyle.values().forEach { style ->
+                                DropdownMenuItem(
+                                    text = { Text(if (style == poemStyle) "✓  ${style.label}" else style.label) },
+                                    onClick = {
+                                        poemStyle = style
+                                        poemStyleMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("声音触发阈值", color = muted, fontSize = 12.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text("${"%.4f".format(java.util.Locale.US, minimumAudioLevel)}", color = ivory, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    }
+                    Slider(
+                        value = minimumAudioLevel,
+                        onValueChange = { minimumAudioLevel = it },
+                        valueRange = LlmSettings.MIN_AUDIO_LEVEL_RANGE,
+                    )
+                    Text("调低后较轻的声音也可能触发生成；调高可减少安静片段的生成。范围 0.0001–0.0200。", fontSize = 11.sp, color = muted)
                     OutlinedTextField(value = apiKeyDraft, onValueChange = { apiKeyDraft = it }, label = { Text(if (hasLlmKey) "API Key（留空保留已保存密钥）" else "API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                     if (hasLlmKey) {
                         Text("密钥已使用 Android Keystore 加密保存在本机。", fontSize = 11.sp, color = muted)
@@ -304,6 +350,10 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
                 TextButton(onClick = {
                     llmSettings.baseUrl = apiBaseUrl
                     llmSettings.model = apiModel
+                    llmSettings.poemStyle = poemStyle
+                    activePoemStyle = poemStyle
+                    llmSettings.minimumAudioLevel = minimumAudioLevel
+                    activeMinimumAudioLevel = minimumAudioLevel
                     if (apiKeyDraft.isNotBlank()) llmSettings.saveApiKey(apiKeyDraft)
                     hasLlmKey = llmSettings.hasApiKey()
                     apiKeyDraft = ""
