@@ -151,11 +151,16 @@ object PoemWriter {
         val payload = JSONObject()
             .put("model", model)
             .put("temperature", 0.9)
-            .put("max_tokens", 120)
+            .put("max_tokens", 256)
             .put("stream", false)
             .put("messages", JSONArray()
                 .put(JSONObject().put("role", "system").put("content", "按要求创作短诗，不输出其他内容。"))
                 .put(JSONObject().put("role", "user").put("content", instruction)))
+        // DeepSeek Flash defaults to thinking mode. For this short creative task,
+        // disable it so the completion budget goes to the visible poem.
+        if (model.startsWith("deepseek-", ignoreCase = true)) {
+            payload.put("thinking", JSONObject().put("type", "disabled"))
+        }
 
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -174,9 +179,39 @@ object PoemWriter {
                 val detail = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
                 throw IllegalStateException(detail?.takeIf { it.isNotBlank() } ?: "LLM 请求失败（HTTP $status）")
             }
-            val text = JSONObject(body).getJSONArray("choices")
-                .getJSONObject(0).getJSONObject("message").getString("content").trim()
-            text.takeIf { it.isNotBlank() } ?: throw IllegalStateException("模型没有返回诗句")
+            val response = JSONObject(body)
+            response.optJSONObject("error")?.let { apiError ->
+                val message = apiError.optString("message").takeIf { it.isNotBlank() }
+                    ?: apiError.toString()
+                throw IllegalStateException("模型接口错误：$message")
+            }
+            val choices = response.optJSONArray("choices")
+                ?: throw IllegalStateException("模型返回缺少 choices 字段：${body.take(500)}")
+            if (choices.length() == 0) {
+                throw IllegalStateException("模型返回了空 choices：${body.take(500)}")
+            }
+            val choice = choices.optJSONObject(0)
+                ?: throw IllegalStateException("模型返回的 choice 格式无效")
+            val message = choice.optJSONObject("message")
+            val text = message?.optString("content").orEmpty().trim()
+            if (text.isBlank()) {
+                val finishReason = choice.optString("finish_reason", "unknown")
+                val reasoningContent = message?.optString("reasoning_content").orEmpty()
+                val usage = response.optJSONObject("usage")
+                val completionTokens = usage?.optInt("completion_tokens", -1) ?: -1
+                val reasoningTokens = usage?.optJSONObject("completion_tokens_details")
+                    ?.optInt("reasoning_tokens", -1) ?: -1
+                val hint = when {
+                    finishReason == "length" -> "输出达到 token 上限，最终正文可能未生成"
+                    finishReason == "content_filter" -> "输出被内容安全过滤"
+                    reasoningContent.isNotBlank() -> "模型只返回了思考内容，没有返回最终正文"
+                    else -> "模型返回正文为空"
+                }
+                throw IllegalStateException(
+                    "$hint（finish_reason=$finishReason，completion_tokens=$completionTokens，reasoning_tokens=$reasoningTokens）",
+                )
+            }
+            text
         } finally {
             connection.disconnect()
         }
