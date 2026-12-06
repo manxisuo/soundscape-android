@@ -27,8 +27,70 @@
     .poem{padding:54px;border-radius:22px;background:radial-gradient(ellipse at 90% 0,rgba(116,188,169,.19),transparent 50%),#0c2a34;border:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:34px;align-items:center}.poem blockquote{font-size:clamp(22px,3vw,34px);line-height:1.7;margin:0;color:#d9eee5;font-weight:500}.poem small{color:var(--mint);letter-spacing:.15em;font-size:10px}.poem p{color:var(--muted);font-size:13px}
     .privacy{display:flex;gap:20px;align-items:flex-start;padding:26px;border:1px solid rgba(166,240,210,.25);border-radius:16px;background:rgba(13,39,50,.5)}.privacy strong{display:block;margin-bottom:5px}.privacy p{margin:0;color:var(--muted);font-size:13px}
     footer{padding:34px 0 45px;border-top:1px solid var(--line);color:#779195;font-size:11px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}footer a:hover{color:var(--mint)}
-    @media(max-width:800px){.hero{grid-template-columns:1fr;padding:65px 0 35px;gap:0}.art{height:350px;order:-1}.halo{width:290px;height:290px}.orb{width:190px;height:190px}.scenes{grid-template-columns:repeat(2,1fr)}.flow{grid-template-columns:repeat(2,1fr)}.poem{grid-template-columns:1fr;padding:30px}.section{padding:70px 0}}
-    @media(max-width:520px){.wrap{width:min(100% - 32px,1120px)}header{height:66px}nav{gap:14px;font-size:11px}nav a:nth-child(2){display:none}.hero h1{font-size:52px}.lead{font-size:15px}.art{height:300px}.scenes{gap:9px}.scene{min-height:215px;padding:16px}.scene h3{margin-top:52px;font-size:16px}.grid2{grid-template-columns:1fr}.flow{gap:4px}.step{padding:18px 12px}.section{padding:60px 0}}
+    @media(max-width:900px){
+      .wrap{width:min(calc(100% - 40px),760px)}
+      .hero{grid-template-columns:1fr;padding:54px 0 42px;gap:0;min-height:0}
+      .hero-copy{max-width:680px}
+      .art{height:360px;order:-1}
+      .halo{width:310px;height:310px}.orb{width:200px;height:200px}
+      .scenes{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .flow{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .poem{grid-template-columns:1fr;padding:34px;gap:18px}
+      .section{padding:76px 0}
+    }
+    @media(max-width:600px){
+      .wrap{width:calc(100% - 36px)}
+      header{height:auto;display:block;padding:13px 0 11px}
+      .brand{font-size:14px;gap:9px}
+      .mark{width:30px;height:30px}
+      nav{display:flex;gap:24px;margin:12px -18px 0;padding:0 18px 5px;overflow-x:auto;white-space:nowrap;font-size:12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+      nav::-webkit-scrollbar{display:none}
+      nav a:nth-child(2){display:block}
+      .hero{padding:26px 0 48px}
+      .art{height:275px;margin:0 -8px 4px}
+      .halo{width:250px;height:250px}.orb{width:164px;height:164px}
+      .ripple{width:250px;height:86px}.ripple.r2{width:320px;height:112px}.ripple.r3{width:390px;height:138px}
+      .hero h1{font-size:clamp(43px,12vw,58px);margin:14px 0 14px}
+      .eyebrow{font-size:10px;letter-spacing:.19em}
+      .lead{font-size:15px;line-height:1.85}
+      .actions{gap:10px;margin-top:25px}
+      .btn{min-height:46px;padding:12px 17px;font-size:12px}
+      .hero .actions .btn{flex:1 1 100%;justify-content:center}
+      .meta{font-size:10px;line-height:1.7}
+      .section{padding:58px 0}
+      .section-head{margin-bottom:28px}
+      .section h2{font-size:clamp(28px,8vw,36px)}
+      .scenes{gap:10px}
+      .scene{min-height:205px;padding:15px;border-radius:15px}
+      .scene-art{width:58px;height:58px;right:13px;top:14px}
+      .scene h3{font-size:15px;margin:49px 0 6px}
+      .scene p{font-size:11px;line-height:1.65}
+      .flow{gap:8px}
+      .step{padding:17px 12px;min-height:145px}
+      .step h3{font-size:13px;margin:17px 0 6px}
+      .step p{font-size:11px;line-height:1.65}
+      .poem{padding:24px 20px;border-radius:17px}
+      .poem blockquote{font-size:21px}
+      .poem p{font-size:12px}
+      .privacy{gap:12px;padding:19px 16px}
+      .privacy p{font-size:12px;line-height:1.8}
+      #download .actions{display:grid;grid-template-columns:1fr}
+      #download .btn{justify-content:center}
+      footer{padding:26px 0 32px;display:grid;gap:10px;font-size:10px}
+    }
+    @media(max-width:360px){
+      .wrap{width:calc(100% - 28px)}
+      nav{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px;gap:20px}
+      .art{height:245px}
+      .scenes{grid-template-columns:1fr}
+      .scene{min-height:175px}
+      .scene h3{margin-top:42px}
+      .flow{grid-template-columns:1fr}
+      .step{min-height:0}
+      .hero .actions .btn{flex-basis:100%}
+    }
+    @media(hover:none){.btn:hover,.scene:hover{transform:none;box-shadow:none}}
+    @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
     @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
   </style>
 </head>
