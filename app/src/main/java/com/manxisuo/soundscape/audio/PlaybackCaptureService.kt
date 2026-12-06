@@ -17,6 +17,7 @@ import android.os.IBinder
 import android.os.Process
 import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
+import com.manxisuo.soundscape.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

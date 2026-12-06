@@ -9,7 +9,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Small radix-2 FFT and smoothed perceptual band meter for live rendering. */
-private class SpectrumAnalyzer(private val sampleRate: Int) {
+internal class SpectrumAnalyzer(private val sampleRate: Int) {
     private val n = 1024
     private val real = DoubleArray(n)
     private val imag = DoubleArray(n)
