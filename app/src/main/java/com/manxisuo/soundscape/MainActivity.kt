@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
@@ -50,11 +51,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.rememberScrollState
@@ -86,6 +90,12 @@ import com.manxisuo.soundscape.poetry.PoemWriter
 import com.manxisuo.soundscape.poetry.SoundSummary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CancellationException
+import java.net.SocketTimeoutException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -164,6 +174,25 @@ private enum class SoundScene(
     NIGHT_TIDE("夜海", "≈", "把听见的，变成风景", "低音化作潮汐 · 高频散作星尘"),
 }
 
+private enum class LlmDebugOutcome(val label: String) {
+    NOT_SENT("未调用模型"),
+    PENDING("请求中"),
+    SUCCESS("成功"),
+    TIMEOUT("超时"),
+    ERROR("失败"),
+    CANCELED("已取消"),
+}
+
+private data class LlmDebugEntry(
+    val id: String,
+    val timeMillis: Long,
+    val outcome: LlmDebugOutcome,
+    val model: String,
+    val sampleInfo: String,
+    val durationMillis: Long? = null,
+    val detail: String,
+)
+
 @Composable
 private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () -> Unit) {
     var selectedScene by remember { mutableStateOf(SoundScene.FOREST) }
@@ -182,6 +211,13 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
     var poem by remember { mutableStateOf("") }
     var poemStatus by remember { mutableStateOf("开始感应后，声音会写成诗") }
     var previousPoem by remember { mutableStateOf("") }
+    var showLlmDebug by remember { mutableStateOf(false) }
+    val llmDebugEntries = remember { mutableStateListOf<LlmDebugEntry>() }
+    val recordDebugEntry: (LlmDebugEntry) -> Unit = { entry ->
+        val index = llmDebugEntries.indexOfFirst { it.id == entry.id }
+        if (index >= 0) llmDebugEntries[index] = entry else llmDebugEntries.add(0, entry)
+        while (llmDebugEntries.size > 100) llmDebugEntries.removeAt(llmDebugEntries.lastIndex)
+    }
 
     LaunchedEffect(frame.active, hasLlmKey, apiBaseUrl, apiModel, activePoemStyle, activeMinimumAudioLevel) {
         if (!frame.active) {
@@ -195,19 +231,47 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
         while (isActive) {
             poemStatus = "聆听这一段声音…"
             val segment = mutableListOf<AudioFrame>()
+            var activeFrameCount = 0
+            var peakLevel = 0f
             repeat(15) {
                 delay(1_000)
                 val current = AudioVisualState.frames.value
-                if (current.active && current.level >= activeMinimumAudioLevel) segment += current
+                if (current.active) {
+                    activeFrameCount++
+                    peakLevel = maxOf(peakLevel, current.level)
+                    if (current.level >= activeMinimumAudioLevel) segment += current
+                }
             }
+            val sampleInfo = "有效采样 ${segment.size}/15 · 活跃帧 $activeFrameCount/15 · 峰值 ${"%.4f".format(Locale.US, peakLevel)} · 阈值 ${"%.4f".format(Locale.US, activeMinimumAudioLevel)}"
             if (segment.size < 6) {
                 poemStatus = "等待可捕获的音乐或视频声音…"
+                recordDebugEntry(
+                    LlmDebugEntry(
+                        id = UUID.randomUUID().toString(),
+                        timeMillis = System.currentTimeMillis(),
+                        outcome = LlmDebugOutcome.NOT_SENT,
+                        model = apiModel,
+                        sampleInfo = sampleInfo,
+                        detail = "本轮有效采样不足 6 次，没有发起模型请求。",
+                    ),
+                )
                 continue
             }
             val summary = summarizeSound(segment)
             poemStatus = "正在把声音写成诗…"
+            val callId = UUID.randomUUID().toString()
+            val callStartedAt = System.currentTimeMillis()
+            val pendingEntry = LlmDebugEntry(
+                id = callId,
+                timeMillis = callStartedAt,
+                outcome = LlmDebugOutcome.PENDING,
+                model = apiModel,
+                sampleInfo = sampleInfo,
+                detail = "等待模型响应…",
+            )
+            recordDebugEntry(pendingEntry)
             try {
-                poem = PoemWriter.write(
+                val generatedPoem = PoemWriter.write(
                     apiBaseUrl,
                     llmSettings.readApiKey() ?: error("本机密钥无法解密，请重新保存"),
                     apiModel,
@@ -215,10 +279,43 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
                     previousPoem,
                     activePoemStyle,
                 )
+                poem = generatedPoem
                 previousPoem = poem
                 poemStatus = "根据最近 15 秒的声音特征生成"
+                recordDebugEntry(
+                    pendingEntry.copy(
+                        outcome = LlmDebugOutcome.SUCCESS,
+                        durationMillis = System.currentTimeMillis() - callStartedAt,
+                        detail = generatedPoem,
+                    ),
+                )
+            } catch (error: CancellationException) {
+                recordDebugEntry(
+                    pendingEntry.copy(
+                        outcome = LlmDebugOutcome.CANCELED,
+                        durationMillis = System.currentTimeMillis() - callStartedAt,
+                        detail = "请求被取消。",
+                    ),
+                )
+                throw error
+            } catch (error: SocketTimeoutException) {
+                poemStatus = "生成超时：模型未在规定时间内响应"
+                recordDebugEntry(
+                    pendingEntry.copy(
+                        outcome = LlmDebugOutcome.TIMEOUT,
+                        durationMillis = System.currentTimeMillis() - callStartedAt,
+                        detail = "请求超时：${error.message.orEmpty().ifBlank { "连接或读取模型响应超时" }}",
+                    ),
+                )
             } catch (error: Exception) {
                 poemStatus = "生成失败：${error.message.orEmpty().take(70)}"
+                recordDebugEntry(
+                    pendingEntry.copy(
+                        outcome = LlmDebugOutcome.ERROR,
+                        durationMillis = System.currentTimeMillis() - callStartedAt,
+                        detail = error.message.orEmpty().ifBlank { error.javaClass.simpleName },
+                    ),
+                )
             }
         }
     }
@@ -297,6 +394,10 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
             text = {
                 Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("启用后聆听期间每 15 秒请求一次。只发送音频特征摘要，不发送原始声音；模型调用会产生费用。接口需兼容 OpenAI Chat Completions，并使用 HTTPS。", fontSize = 12.sp, color = muted)
+                    TextButton(onClick = {
+                        showLlmSettings = false
+                        showLlmDebug = true
+                    }) { Text("打开临时调用调试界面") }
                     OutlinedTextField(value = apiBaseUrl, onValueChange = { apiBaseUrl = it }, label = { Text("接口地址（不含 /chat/completions）") }, singleLine = true)
                     OutlinedTextField(value = apiModel, onValueChange = { apiModel = it }, label = { Text("模型") }, singleLine = true)
                     Text("诗体", color = muted, fontSize = 12.sp)
@@ -362,6 +463,85 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
             },
             dismissButton = { TextButton(onClick = { showLlmSettings = false }) { Text("取消") } }
         )
+    }
+    if (showLlmDebug) {
+        LlmDebugDialog(
+            entries = llmDebugEntries,
+            onDismiss = { showLlmDebug = false },
+            onClear = { llmDebugEntries.clear() },
+        )
+    }
+}
+
+@Composable
+private fun LlmDebugDialog(
+    entries: List<LlmDebugEntry>,
+    onDismiss: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val requestCount = entries.count { it.outcome != LlmDebugOutcome.NOT_SENT }
+    val successCount = entries.count { it.outcome == LlmDebugOutcome.SUCCESS }
+    val timeoutCount = entries.count { it.outcome == LlmDebugOutcome.TIMEOUT }
+    val errorCount = entries.count { it.outcome == LlmDebugOutcome.ERROR }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xFF101426),
+        ) {
+            Column(Modifier.fillMaxSize().padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("LLM 调用调试", color = ivory, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                        Text("临时定位界面 · 最多保留最近 100 条记录", color = muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    TextButton(onClick = onDismiss) { Text("关闭") }
+                }
+                Text("记录 ${entries.size} 条 · 已请求 $requestCount 次 · 成功 $successCount · 超时 $timeoutCount · 失败 $errorCount", color = teal, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
+                if (entries.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("还没有记录。开始聆听后，这里会显示每轮采样情况和模型调用结果。", color = muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+                    }
+                } else {
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        entries.forEach { entry ->
+                            val outcomeColor = when (entry.outcome) {
+                                LlmDebugOutcome.SUCCESS -> teal
+                                LlmDebugOutcome.PENDING -> Color(0xFFFFD27A)
+                                LlmDebugOutcome.TIMEOUT, LlmDebugOutcome.ERROR -> Color(0xFFFF9999)
+                                LlmDebugOutcome.NOT_SENT, LlmDebugOutcome.CANCELED -> muted
+                            }
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF1A2230)).padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(entry.outcome.label, color = outcomeColor, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Spacer(Modifier.weight(1f))
+                                    Text(SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(entry.timeMillis)), color = muted, fontSize = 11.sp)
+                                }
+                                Text("模型：${entry.model} · ${entry.sampleInfo}", color = muted, fontSize = 10.sp)
+                                entry.durationMillis?.let {
+                                    Text("耗时：${it} ms", color = muted, fontSize = 10.sp)
+                                }
+                                SelectionContainer {
+                                    Text(entry.detail, color = ivory, fontSize = 13.sp, lineHeight = 19.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onClear, enabled = entries.isNotEmpty()) { Text("清空记录") }
+                }
+            }
+        }
     }
 }
 
