@@ -175,6 +175,7 @@ private enum class SoundScene(
     METEOR("流星掠境", "☄", "长夜有星火", "低音燃起彗尾 · 节拍震荡星尘"),
     RAIN_POND("雨落池塘", "◌", "听雨入池", "低音加深雨幕 · 节拍荡开涟漪"),
     RUNNER("逐音奔跑", "➤", "向前，再向前", "低音推动步伐 · 节拍触发跃起"),
+    FIREWORKS("烟花夜幕", "✺", "把节拍点成烟火", "低音托起焰心 · 节拍引爆星火"),
 }
 
 private enum class LlmDebugOutcome(val label: String) {
@@ -680,6 +681,7 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, scene: SoundScene, modi
             SoundScene.METEOR -> MeteorCanvas(frame, phase, modifier)
             SoundScene.RAIN_POND -> RainPondCanvas(frame, phase, modifier)
             SoundScene.RUNNER -> RunnerCanvas(frame, phase, modifier)
+            SoundScene.FIREWORKS -> FireworksCanvas(frame, phase, modifier)
         }
     }
 }
@@ -1199,6 +1201,189 @@ private fun RainPondCanvas(frame: AudioFrame, phase: Float, modifier: Modifier =
 }
 
 @Composable
+private fun FireworksCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val bass = frame.bass.coerceIn(0f, 1f)
+        val body = frame.body.coerceIn(0f, 1f)
+        val air = frame.air.coerceIn(0f, 1f)
+        val beat = frame.beat.coerceIn(0f, 1f)
+        val progress = (phase / (2f * PI.toFloat())).coerceIn(0f, 1f)
+
+        drawRect(
+            Brush.verticalGradient(
+                listOf(Color(0xFF090D1D), Color(0xFF171A38), Color(0xFF282342), Color(0xFF101827)),
+                endY = h
+            )
+        )
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color(0xFF684D92).copy(alpha = .16f + air * .12f), Color.Transparent),
+                center = Offset(w * .5f, h * .36f),
+                radius = w * .85f
+            ),
+            radius = w * .85f,
+            center = Offset(w * .5f, h * .36f)
+        )
+
+        // A steady night sky gives the bursts a clear backdrop.
+        val starRandom = Random(20261206)
+        repeat(92) { index ->
+            val x = starRandom.nextFloat() * w
+            val y = starRandom.nextFloat() * h * .69f
+            val alpha = (.16f + .34f * (.5f + .5f * sin(phase * (1 + index % 4) + index)) + air * .30f)
+                .coerceIn(.08f, .88f)
+            val radius = if (index % 12 == 0) 1.7f + air else .65f + air * .5f
+            drawCircle(Color(0xFFE6E5FF).copy(alpha = alpha), radius, Offset(x, y))
+        }
+
+        // A quiet, blocky skyline anchors the horizon without competing with the fireworks.
+        val skylineY = h * .79f
+        drawRect(Color(0xFF101827), Offset(0f, skylineY), Size(w, h - skylineY))
+        val buildings = listOf(.11f, .17f, .09f, .22f, .13f, .19f, .10f, .16f, .24f, .12f)
+        var buildingX = -w * .02f
+        buildings.forEachIndexed { index, fraction ->
+            val buildingWidth = w * (.075f + index % 3 * .012f)
+            val buildingHeight = h * fraction
+            drawRect(
+                Color(if (index % 2 == 0) 0xFF172035 else 0xFF1B203B),
+                Offset(buildingX, skylineY - buildingHeight),
+                Size(buildingWidth, buildingHeight)
+            )
+            if (index % 2 == 1) {
+                repeat(3) { window ->
+                    drawRect(
+                        Color(0xFFFFD993).copy(alpha = .20f + air * .22f),
+                        Offset(buildingX + buildingWidth * (.25f + (window % 2) * .32f), skylineY - buildingHeight + h * (.025f + window * .018f)),
+                        Size(w * .006f, h * .012f)
+                    )
+                }
+            }
+            buildingX += buildingWidth * .88f
+        }
+
+        val colors = listOf(
+            Color(0xFFFFD36E), Color(0xFFFF6C8C), Color(0xFF73E5D1),
+            Color(0xFF9C8BFF), Color(0xFFFF9F62), Color(0xFFB8EB76)
+        )
+        val launchSites = listOf(.18f, .42f, .70f, .86f)
+        val burstHeights = listOf(.24f, .34f, .20f, .29f)
+        val launchDuration = .24f
+
+        // Staggered rockets rise, burst into radial petals, then fall away as glowing embers.
+        repeat(4) { burst ->
+            val cycle = (progress * 2f + burst * .25f) % 1f
+            val launchPoint = Offset(w * launchSites[burst], skylineY)
+            val center = Offset(
+                w * (launchSites[burst] + sin(phase * .25f + burst) * (.012f + body * .018f)),
+                h * burstHeights[burst]
+            )
+            val color = colors[(burst + (air * 3f).toInt()) % colors.size]
+            val maxRadius = w * (.13f + bass * .07f + body * .025f + beat * .07f)
+            val particleCount = 42 + (air * 18f).toInt() + (beat * 10f).toInt()
+
+            if (cycle < launchDuration) {
+                val rise = (cycle / launchDuration).coerceIn(0f, 1f)
+                val easedRise = rise * rise * (3f - 2f * rise)
+                val rocket = Offset(
+                    launchPoint.x + (center.x - launchPoint.x) * easedRise,
+                    launchPoint.y + (center.y - launchPoint.y) * easedRise
+                )
+                drawLine(
+                    Brush.linearGradient(
+                        listOf(Color.Transparent, color.copy(alpha = .68f + air * .2f), Color.White.copy(alpha = .88f)),
+                        start = launchPoint,
+                        end = rocket
+                    ),
+                    launchPoint,
+                    rocket,
+                    strokeWidth = 1.5f + air * 2f + beat * 2f,
+                    cap = StrokeCap.Round
+                )
+                drawCircle(
+                    Brush.radialGradient(listOf(Color.White, color, Color.Transparent), center = rocket, radius = w * .018f),
+                    radius = w * .018f,
+                    center = rocket
+                )
+            } else {
+                val age = ((cycle - launchDuration) / (1f - launchDuration)).coerceIn(0f, 1f)
+                val expansion = 1f - (1f - age) * (1f - age)
+                val fade = (1f - age).coerceIn(0f, 1f)
+                val gravity = h * (.045f + bass * .035f) * age * age
+
+                // A short-lived central flash marks the instant of impact.
+                val flash = (1f - age / .16f).coerceIn(0f, 1f)
+                if (flash > 0f) {
+                    val flashRadius = w * (.018f + flash * (.028f + beat * .02f))
+                    drawCircle(
+                        Brush.radialGradient(
+                            listOf(Color.White.copy(alpha = flash), color.copy(alpha = flash * .75f), Color.Transparent),
+                            center = center,
+                            radius = flashRadius
+                        ),
+                        radius = flashRadius,
+                        center = center
+                    )
+                }
+
+                repeat(particleCount) { particle ->
+                    val random = Random(burst * 4099 + particle * 173)
+                    val baseAngle = 2f * PI.toFloat() * particle / particleCount
+                    val angle = baseAngle + (random.nextFloat() - .5f) * .10f + phase * .018f
+                    val speed = .68f + random.nextFloat() * .48f
+                    val radius = maxRadius * expansion * speed
+                    val gravityDrop = gravity * (.72f + random.nextFloat() * .65f)
+                    val x = center.x + kotlin.math.cos(angle) * radius
+                    val y = center.y + kotlin.math.sin(angle) * radius + gravityDrop
+                    val tailRadius = (radius - maxRadius * (.065f + body * .025f)).coerceAtLeast(0f)
+                    val tailX = center.x + kotlin.math.cos(angle) * tailRadius
+                    val tailY = center.y + kotlin.math.sin(angle) * tailRadius + gravityDrop * .78f
+                    val particleColor = when (particle % 5) {
+                        0 -> Color.White
+                        1, 2 -> color
+                        3 -> colors[(burst + 2) % colors.size]
+                        else -> Color(0xFFFFB76A)
+                    }
+                    val alpha = (fade * (.72f + air * .24f + beat * .12f)).coerceIn(0f, 1f)
+                    drawLine(
+                        particleColor.copy(alpha = alpha),
+                        Offset(tailX, tailY),
+                        Offset(x, y),
+                        strokeWidth = .9f + air * 1.15f + beat * 1.1f,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        particleColor.copy(alpha = alpha),
+                        radius = .7f + air * 1.1f + beat * .8f,
+                        center = Offset(x, y)
+                    )
+                }
+
+                // The expanding ring gets a little broader on a strong beat.
+                if (age < .42f) {
+                    val ringRadius = maxRadius * (age / .42f) * (.62f + beat * .38f)
+                    drawCircle(
+                        color.copy(alpha = (1f - age / .42f) * (.18f + beat * .24f)),
+                        radius = ringRadius,
+                        center = center,
+                        style = Stroke(width = 1.2f + beat * 2.2f)
+                    )
+                }
+            }
+        }
+
+        // Short ground-level glimmers answer the bass without obscuring the skyline.
+        repeat(24) { glimmer ->
+            val x = (glimmer * w / 24f + sin(phase + glimmer) * w * .008f).mod(w)
+            val y = skylineY - h * (.008f + (glimmer % 4) * .003f)
+            val alpha = (.06f + bass * .12f + beat * .18f) * (.5f + .5f * sin(phase * 2f + glimmer))
+            drawCircle(Color(0xFFFFC66E).copy(alpha = alpha.coerceIn(0f, .38f)), .8f + air, Offset(x, y))
+        }
+    }
+}
+
+@Composable
 private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val w = size.width
@@ -1215,8 +1400,9 @@ private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
         val runRate = 2.7f + body * 1.7f + bass * .55f + beat * .8f
         val runPhase = phase * runRate
         val stride = sin(runPhase)
-        val strideLiftA = maxOf(0f, stride) * unit * .75f
-        val strideLiftB = maxOf(0f, -stride) * unit * .75f
+        // Keep lift as a normalized amount; multiplying it by unit again made the knees fly upward.
+        val strideLiftA = maxOf(0f, stride)
+        val strideLiftB = maxOf(0f, -stride)
         val bodyBob = kotlin.math.abs(sin(runPhase * 2f)) * unit * (.10f + body * .18f)
         val jumpWave = maxOf(0f, sin(phase * (2.2f + body * 1.5f) + .55f))
         val jumpGate = jumpWave * jumpWave * jumpWave * jumpWave
@@ -1381,10 +1567,10 @@ private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
         val cell = unit * .48f
         val forwardLean = unit * (.20f + animationEnergy * .13f)
         val hip = Offset(runnerX + forwardLean, footY - unit * 2.0f)
-        val kneeA = Offset(runnerX + forwardLean + stride * unit * .82f, footY - unit * (.92f + strideLiftA * .22f))
-        val footA = Offset(runnerX + forwardLean + stride * unit * 1.30f, footY - strideLiftA)
-        val kneeB = Offset(runnerX + forwardLean - stride * unit * .82f, footY - unit * (.92f + strideLiftB * .22f))
-        val footB = Offset(runnerX + forwardLean - stride * unit * 1.30f, footY - strideLiftB)
+        val kneeA = Offset(runnerX + forwardLean + stride * unit * .82f, footY - unit * (.92f + strideLiftA * .16f))
+        val footA = Offset(runnerX + forwardLean + stride * unit * 1.30f, footY - unit * strideLiftA * .72f)
+        val kneeB = Offset(runnerX + forwardLean - stride * unit * .82f, footY - unit * (.92f + strideLiftB * .16f))
+        val footB = Offset(runnerX + forwardLean - stride * unit * 1.30f, footY - unit * strideLiftB * .72f)
         val pants = Color(0xFF526A9B)
         val shoe = Color(0xFFE9F0D4)
         drawLine(pants, hip, kneeA, strokeWidth = cell * 1.18f, cap = StrokeCap.Square)
