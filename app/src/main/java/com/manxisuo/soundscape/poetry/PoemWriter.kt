@@ -129,6 +129,39 @@ class LlmSettings(context: Context) {
 }
 
 object PoemWriter {
+    private val creativeThemes = listOf(
+        "写一段久别重逢，聚焦两个人没有说出口的话",
+        "写一个清晨出门的人，捕捉匆忙生活里的一点温柔",
+        "写一次陌生城市的短暂停留，呈现旅人眼中的街巷",
+        "写一个孩子第一次独自完成小事，带出细微的成长",
+        "写一封没有寄出的信，让旧日记忆与此刻交错",
+        "写一位晚归者推开家门后的片刻松弛",
+        "写人与一只小动物之间安静而具体的陪伴",
+        "写一场普通饭桌上的团聚，落在一个真实细节上",
+        "写某人做出离开或留下的决定，避免直接说教",
+        "写一件旧物重新被发现，唤起一段关系或往事",
+        "写雨天里一次偶然相遇，情绪含蓄，不写雨景堆砌",
+        "写一个人等待消息时的心绪，避免使用常见的月亮、风和远山意象",
+    )
+    private val narrativeAngles = listOf(
+        "从一个动作开篇", "从一个具体物件开篇",
+        "采用第一人称，但不直抒胸臆",
+        "像镜头一样从远景推进到一个细节",
+        "用对话或一句未说完的话开篇",
+        "先写结果，再让缘由隐约浮现",
+        "让一个日常细节承担情绪，不解释情绪",
+        "从人物做出的选择呈现情感",
+    )
+    private val imagePalettes = listOf(
+        "优先使用城市与室内意象", "优先使用生活器物与人的动作",
+        "优先使用旅途、车站或街巷意象",
+        "优先使用植物、天气等自然意象，但避免落入常见套路",
+        "尽量不用自然景物，依靠人物、空间和物件构成画面",
+        "采用克制、清醒的画面，避免堆叠华丽比喻",
+        "使用一组出人意料但自然的意象，不沿用上一首的意象",
+        "让画面由明朗转向含蓄，或由克制逐渐舒展",
+    )
+
     suspend fun write(
         baseUrl: String,
         apiKey: String,
@@ -140,19 +173,25 @@ object PoemWriter {
         require(baseUrl.startsWith("https://", ignoreCase = true)) { "接口地址必须使用 HTTPS" }
         require(model.isNotBlank()) { "请填写模型名称" }
         val endpoint = baseUrl.trim().trimEnd('/') + "/chat/completions"
+        val creativeTheme = creativeThemes.random()
+        val narrativeAngle = narrativeAngles.random()
+        val imagePalette = imagePalettes.random()
         val instruction = """
             你是一位中文诗人。根据给出的抽象创作参数写诗：它们只用于控制诗句步调、情绪张力、意象轻重、画面明暗和句式疏密，不是诗歌的描写对象，也不要逐项翻译成声音意象。
             诗体：${style.label}。${style.instruction}
-            题材请从人物与关系、日常生活、旅途、城市、动物、记忆、季节、天气、植物等非声音主题中自然选择，并在连续创作时更换题材和意象；不要每首都写自然风景。
-            不要把声音、音乐、歌曲、耳朵、音符、声波、频率、节拍或旋律作为诗歌主体，也不要直接描写“正在聆听”。这些内容至多偶尔作为不抢主题的背景比喻。
+            本次随机创作方向：$creativeTheme
+            叙述角度：$narrativeAngle
+            意象与表达：$imagePalette
+            每次都按本次方向重新构思；与上一首相比，主动更换主题、开篇方式、句式和核心意象，不要复用其句子骨架或只替换少数名词。
+            不要把声音、音乐、歌曲、耳朵、音符、声波、频率、节拍或旋律作为诗歌主体，也不要直接描写“正在聆听”。声音特征只控制步调、情绪张力、意象轻重和明暗，不是题材。
             通用规则：只输出诗句，不超过 8 行、80 个汉字；语言具体、有画面感，避免解释分析。优先遵循所选诗体的行数与结构。
-            上一段文字（仅用于避免重复题材、意象和措辞，不要求延续其主题）：${previousPoem.ifBlank { "无，这是开篇。" }}
+            上一首诗（仅用于避开其中的主题、核心意象、开篇和句式，不要求延续）：${previousPoem.ifBlank { "无，这是开篇。" }}
             当前创作参数：
             ${summary.toPromptText()}
         """.trimIndent()
         val payload = JSONObject()
             .put("model", model)
-            .put("temperature", 0.9)
+            .put("temperature", 1.1)
             .put("max_tokens", 256)
             .put("stream", false)
             .put("messages", JSONArray()
