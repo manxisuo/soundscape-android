@@ -888,6 +888,7 @@ private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
         val bass = frame.bass.coerceIn(0f, 1f)
         val body = frame.body.coerceIn(0f, 1f)
         val air = frame.air.coerceIn(0f, 1f)
+        val progress = (phase / (2f * PI.toFloat())).coerceIn(0f, 1f)
 
         drawRect(
             Brush.verticalGradient(
@@ -898,81 +899,74 @@ private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
         drawCircle(
             Brush.radialGradient(
                 listOf(Color(0xFF7B3D68).copy(alpha = .12f + bass * .09f), Color(0xFF354B78).copy(alpha = .07f), Color.Transparent),
-                center = Offset(w * .54f, h * .38f),
+                center = Offset(w * .55f, h * .39f),
                 radius = w * (.72f + body * .08f)
             ),
             radius = w * (.72f + body * .08f),
-            center = Offset(w * .54f, h * .38f)
+            center = Offset(w * .55f, h * .39f)
         )
 
-        // A fixed star map keeps the sky stable while brightness responds to treble.
+        // The meteor stays in place; star streaks stream upward to imply a downward dive.
         val stars = Random(527)
         repeat(112) { index ->
-            val x = stars.nextFloat() * w
-            val y = stars.nextFloat() * h * .78f
-            val twinkle = (.12f + .34f * (.5f + .5f * sin(phase * (1 + index % 4) + index)) + air * .32f)
-                .coerceIn(.08f, .88f)
-            val radius = if (index % 13 == 0) 1.8f + air * 1.2f else .65f + air * .65f
-            drawCircle(Color(0xFFE6E5FF).copy(alpha = twinkle), radius, Offset(x, y))
+            val baseX = stars.nextFloat() * w
+            val baseY = stars.nextFloat() * h
+            val speed = 2 + index % 5
+            val y = (baseY - progress * h * speed).mod(h)
+            val x = baseX + sin(phase * .7f + index) * w * (.003f + body * .012f)
+            val streak = h * (.003f + air * .006f + beat * .004f) * (1f + (index % 3) * .35f)
+            val alpha = (.18f + .32f * (.5f + .5f * sin(phase * (1 + index % 4) + index)) + air * .30f)
+                .coerceIn(.10f, .86f)
+            if (index % 4 == 0) {
+                drawCircle(Color(0xFFE6E5FF).copy(alpha = alpha), .9f + air * 1.1f, Offset(x, y))
+            } else {
+                drawLine(
+                    Color(0xFFD9E7FF).copy(alpha = alpha),
+                    Offset(x, y + streak),
+                    Offset(x - w * (.001f + body * .002f), y),
+                    strokeWidth = .7f + air * .7f,
+                    cap = StrokeCap.Round
+                )
+            }
         }
 
-        // The meteor loops along a broad celestial arc so it remains in flight continuously.
-        val angle = phase
-        val center = Offset(
-            w * (.5f + .38f * kotlin.math.cos(angle)),
-            h * (.40f + .19f * kotlin.math.sin(angle))
-        )
-        val velocity = Offset(-kotlin.math.sin(angle), .50f * kotlin.math.cos(angle))
-        val velocityLength = kotlin.math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y).coerceAtLeast(.001f)
-        val direction = Offset(velocity.x / velocityLength, velocity.y / velocityLength)
-        val trailDirection = Offset(-direction.x, -direction.y)
-        val perpendicular = Offset(-direction.y, direction.x)
-        val trailLength = w * (.29f + bass * .13f + body * .08f + beat * .16f)
-        val headRadius = w * (.022f + bass * .009f + beat * .018f)
-        val tailWidth = headRadius * (.62f + body * .55f + beat * 1.25f)
-        val whip = kotlin.math.sin(phase * 5f) * (w * (.012f + body * .045f + beat * .035f))
-        val tailEnd = Offset(
-            center.x + trailDirection.x * trailLength + perpendicular.x * whip,
-            center.y + trailDirection.y * trailLength + perpendicular.y * whip
-        )
-        val controlOne = Offset(
-            center.x + trailDirection.x * trailLength * .30f + perpendicular.x * whip * .18f,
-            center.y + trailDirection.y * trailLength * .30f + perpendicular.y * whip * .18f
-        )
-        val controlTwo = Offset(
-            center.x + trailDirection.x * trailLength * .72f - perpendicular.x * whip * .62f,
-            center.y + trailDirection.y * trailLength * .72f - perpendicular.y * whip * .62f
-        )
+        // Fixed head and an upward plume that sways gently from side to side.
+        val center = Offset(w * .55f, h * .40f)
+        val trailLength = minOf(w * (.34f + bass * .13f + beat * .10f), h * .28f)
+        val headRadius = minOf(w * (.023f + bass * .008f + beat * .012f), h * .020f)
+        val tailWidth = headRadius * (.72f + body * .62f + beat * 1.1f)
+        val sway = sin(phase * (1.05f + body * .25f)) * w * (.018f + body * .034f + beat * .018f)
+        val tailEnd = Offset(center.x + sway, center.y - trailLength)
+        val controlOne = Offset(center.x - sway * .12f, center.y - trailLength * .30f)
+        val controlTwo = Offset(center.x + sway * .42f, center.y - trailLength * .72f)
         val tail = Path().apply {
             moveTo(center.x, center.y)
             cubicTo(controlOne.x, controlOne.y, controlTwo.x, controlTwo.y, tailEnd.x, tailEnd.y)
         }
+
         val fireBrush = Brush.linearGradient(
             colors = listOf(Color(0xFFFF3D25).copy(alpha = .04f), Color(0xFFFF6A2C).copy(alpha = .55f), Color(0xFFFFD38A).copy(alpha = .95f), Color.White),
             start = tailEnd,
             end = center
         )
-        drawPath(tail, fireBrush, style = Stroke(width = tailWidth * (2.8f + air * .5f), cap = StrokeCap.Round))
+        drawPath(tail, fireBrush, style = Stroke(width = tailWidth * (3.1f + air * .55f), cap = StrokeCap.Round))
         drawPath(
             tail,
             Brush.linearGradient(
-                colors = listOf(Color(0xFFFF3926).copy(alpha = .18f), Color(0xFFFF7B35).copy(alpha = .88f), Color(0xFFFFE5A4)),
+                colors = listOf(Color(0xFFFF3926).copy(alpha = .20f), Color(0xFFFF7B35).copy(alpha = .90f), Color(0xFFFFE5A4)),
                 start = tailEnd,
                 end = center
             ),
             style = Stroke(width = tailWidth, cap = StrokeCap.Round)
         )
 
-        // Separate filaments split and flare with the beat, giving the tail a sharp, energetic edge.
+        // Fine flame filaments spread upward with treble and flare wider on beats.
         repeat(5) { filament ->
             val side = if (filament % 2 == 0) 1f else -1f
-            val spread = (filament - 2) * (headRadius * (.30f + air * .25f + beat * .48f))
-            val end = Offset(
-                tailEnd.x + perpendicular.x * spread + trailDirection.x * (filament * 2f),
-                tailEnd.y + perpendicular.y * spread + trailDirection.y * (filament * 2f)
-            )
-            val c1 = Offset(center.x + trailDirection.x * trailLength * .36f + perpendicular.x * spread * .2f, center.y + trailDirection.y * trailLength * .36f + perpendicular.y * spread * .2f)
-            val c2 = Offset(end.x - trailDirection.x * trailLength * .30f + perpendicular.x * whip * side * .22f, end.y - trailDirection.y * trailLength * .30f + perpendicular.y * whip * side * .22f)
+            val spread = (filament - 2) * headRadius * (.34f + air * .30f + beat * .58f)
+            val end = Offset(tailEnd.x + spread, tailEnd.y - filament * 2f)
+            val c1 = Offset(center.x + spread * .12f, center.y - trailLength * .34f)
+            val c2 = Offset(end.x - spread * .45f + sway * side * .14f, end.y + trailLength * .28f)
             val filamentPath = Path().apply {
                 moveTo(center.x, center.y)
                 cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
@@ -984,9 +978,9 @@ private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
             )
         }
 
-        // Sparks race from the head toward the end of the tail; treble adds fine glints.
+        // Embers travel upward through the plume instead of carrying the meteor across the screen.
         repeat(28) { spark ->
-            val t = ((phase * (.42f + spark % 4 * .09f) + spark * .173f) % 1f).coerceIn(0f, 1f)
+            val t = ((progress * (.7f + spark % 4 * .17f) + spark * .173f) % 1f).coerceIn(0f, 1f)
             val inverse = 1f - t
             val x = inverse * inverse * inverse * center.x +
                 3f * inverse * inverse * t * controlOne.x +
@@ -996,7 +990,7 @@ private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
                 3f * inverse * inverse * t * controlOne.y +
                 3f * inverse * t * t * controlTwo.y +
                 t * t * t * tailEnd.y
-            val sparkSize = (.7f + air * 1.7f + beat * 1.2f) * (1f - t * .55f)
+            val sparkSize = (.7f + air * 1.7f + beat * 1.2f) * (1f - t * .45f)
             val sparkColor = when (spark % 3) {
                 0 -> Color(0xFFFFF0C2)
                 1 -> Color(0xFFFFA044)
@@ -1005,7 +999,7 @@ private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
             drawCircle(sparkColor.copy(alpha = (.25f + air * .48f + beat * .22f).coerceAtMost(.95f)), sparkSize, Offset(x, y))
         }
 
-        // The head carries a soft corona, then flashes almost white on strong transients.
+        // The stationary head pulses in place while the tail and nearby sky answer to music.
         val coronaRadius = headRadius * (4.6f + beat * 1.5f)
         drawCircle(
             Brush.radialGradient(
