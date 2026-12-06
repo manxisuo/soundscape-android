@@ -173,6 +173,7 @@ private enum class SoundScene(
     DEEP_SEA("深海群落", "◉", "深海正在苏醒", "节奏推开声呐 · 高频点亮浮游生灵"),
     NIGHT_TIDE("夜海", "≈", "把听见的，变成风景", "低音化作潮汐 · 高频散作星尘"),
     METEOR("流星掠境", "☄", "长夜有星火", "低音燃起彗尾 · 节拍震荡星尘"),
+    RAIN_POND("雨落池塘", "◌", "听雨入池", "低音加深雨幕 · 节拍荡开涟漪"),
 }
 
 private enum class LlmDebugOutcome(val label: String) {
@@ -621,24 +622,53 @@ private fun summarizeSound(samples: List<AudioFrame>): SoundSummary {
 
 @Composable
 private fun SceneSelector(selected: SoundScene, onSelect: (SoundScene) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SoundScene.entries.forEach { scene ->
-            val active = scene == selected
+    val scrollState = rememberScrollState()
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (active) Color(0x333BE0C0) else Color(0x16FFFFFF))
-                    .clickable { onSelect(scene) }
-                    .padding(horizontal = 11.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(scrollState),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(scene.glyph, color = if (active) teal else muted, fontSize = 13.sp)
-                Text(scene.label, color = if (active) ivory else muted, fontSize = 11.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
+                SoundScene.entries.forEach { scene ->
+                    val active = scene == selected
+                    Row(
+                        modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                            .background(if (active) Color(0x333BE0C0) else Color(0x16FFFFFF))
+                            .clickable { onSelect(scene) }
+                            .padding(horizontal = 11.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(scene.glyph, color = if (active) teal else muted, fontSize = 13.sp)
+                        Text(scene.label, color = if (active) ivory else muted, fontSize = 11.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
+                    }
+                }
             }
+            if (scrollState.maxValue > scrollState.value) {
+                Box(
+                    Modifier.align(Alignment.CenterEnd)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color.Transparent, Color(0xE6101220), Color(0xF2101220)),
+                                startX = 0f,
+                                endX = 112f
+                            )
+                        )
+                        .padding(start = 22.dp, end = 4.dp, top = 5.dp, bottom = 5.dp)
+                ) {
+                    Text("← 左滑", color = teal, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        if (scrollState.maxValue > scrollState.value) {
+            Text(
+                "向左滑动查看更多场景",
+                modifier = Modifier.fillMaxWidth().padding(top = 5.dp, end = 4.dp),
+                color = muted.copy(alpha = .76f),
+                fontSize = 10.sp,
+                textAlign = TextAlign.End
+            )
         }
     }
 }
@@ -664,6 +694,7 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, scene: SoundScene, modi
             SoundScene.DEEP_SEA -> DeepSeaCanvas(frame, phase, modifier)
             SoundScene.NIGHT_TIDE -> SeaCanvas(frame, phase, modifier)
             SoundScene.METEOR -> MeteorCanvas(frame, phase, modifier)
+            SoundScene.RAIN_POND -> RainPondCanvas(frame, phase, modifier)
         }
     }
 }
@@ -1010,6 +1041,179 @@ private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
                 radius = shockRadius,
                 center = center,
                 style = Stroke(width = 1.5f + beat * 4f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RainPondCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val level = frame.level.coerceIn(0f, 1f)
+        val bass = frame.bass.coerceIn(0f, 1f)
+        val body = frame.body.coerceIn(0f, 1f)
+        val air = frame.air.coerceIn(0f, 1f)
+        val beat = frame.beat.coerceIn(0f, 1f)
+        val rainAmount = (.16f + level * 2.1f + body * .22f + air * .24f + beat * .12f).coerceIn(.16f, 1f)
+        val progress = (phase / (2f * PI.toFloat())).coerceIn(0f, 1f)
+        val waterline = h * .55f
+        val surfaceAmplitude = h * (.006f + bass * .018f + body * .009f)
+
+        drawRect(
+            Brush.verticalGradient(
+                listOf(Color(0xFF0A101D), Color(0xFF101D2B), Color(0xFF0A1520)),
+                endY = waterline
+            )
+        )
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color(0xFF567B83).copy(alpha = .10f + air * .09f), Color.Transparent),
+                center = Offset(w * .46f, h * .34f),
+                radius = w * .82f
+            ),
+            radius = w * .82f,
+            center = Offset(w * .46f, h * .34f)
+        )
+
+        // Low clouds gather above the pond; the glow shifts with the music's energy.
+        repeat(5) { cloud ->
+            val x = w * (.08f + cloud * .22f) + sin(phase * .35f + cloud) * w * (.012f + body * .025f)
+            val y = h * (.13f + (cloud % 2) * .10f)
+            val radius = w * (.16f + (cloud % 3) * .035f)
+            drawCircle(
+                Brush.radialGradient(
+                    listOf(Color(0xFF71808C).copy(alpha = .055f + level * .10f), Color.Transparent),
+                    center = Offset(x, y),
+                    radius = radius
+                ),
+                radius = radius,
+                center = Offset(x, y)
+            )
+        }
+
+        // The pond surface rolls gently; low frequencies deepen the waves.
+        val water = Path().apply {
+            moveTo(0f, waterline)
+            for (step in 1..64) {
+                val x = w * step / 64f
+                val y = waterline +
+                    sin(x / w * 2f * PI.toFloat() + phase * .65f) * surfaceAmplitude +
+                    sin(x / w * 5f * PI.toFloat() - phase * .42f) * surfaceAmplitude * .34f
+                lineTo(x, y)
+            }
+            lineTo(w, h)
+            lineTo(0f, h)
+            close()
+        }
+        drawPath(
+            water,
+            Brush.verticalGradient(
+                listOf(Color(0xFF27434A).copy(alpha = .90f), Color(0xFF122A34), Color(0xFF091922)),
+                startY = waterline,
+                endY = h
+            )
+        )
+        val shoreline = Path().apply {
+            moveTo(0f, waterline)
+            for (step in 1..64) {
+                val x = w * step / 64f
+                val y = waterline +
+                    sin(x / w * 2f * PI.toFloat() + phase * .65f) * surfaceAmplitude +
+                    sin(x / w * 5f * PI.toFloat() - phase * .42f) * surfaceAmplitude * .34f
+                lineTo(x, y)
+            }
+        }
+        drawPath(
+            shoreline,
+            Color(0xFF9AC9C4).copy(alpha = .20f + air * .18f + beat * .12f),
+            style = Stroke(width = 1.2f + air * 1.2f + beat * 1.4f, cap = StrokeCap.Round)
+        )
+
+        // Each rain thread loops smoothly and changes density, weight and slant with the sound.
+        val dropCount = (74 + rainAmount * 156f + air * 28f).toInt()
+        val drops = Random(982)
+        repeat(dropCount) { index ->
+            val baseX = drops.nextFloat() * w
+            val seedY = drops.nextFloat()
+            val cycle = (progress * (2 + index % 4) + index * .618034f) % 1f
+            val drift = sin(phase * (1 + index % 3) + index * .7f) * w * (.004f + body * .025f)
+            val x = (baseX + drift).mod(w)
+            val localWaterline = waterline +
+                sin(x / w * 2f * PI.toFloat() + phase * .65f) * surfaceAmplitude
+            if (cycle < .76f) {
+                val fall = cycle / .76f
+                val y = fall * localWaterline
+                val streak = 5f + rainAmount * 10f + bass * 8f + beat * 7f
+                val slant = w * (.006f + body * .022f + sin(phase + index) * .003f)
+                val width = .65f + rainAmount * .75f + bass * .8f
+                val alpha = (.16f + rainAmount * .30f + air * .24f).coerceIn(.12f, .82f)
+                drawLine(
+                    Color(0xFFB8D8DC).copy(alpha = alpha),
+                    Offset(x, y),
+                    Offset(x + slant, y + streak),
+                    strokeWidth = width,
+                    cap = StrokeCap.Round
+                )
+            } else if (index < 18) {
+                // A falling drop lands, then its ring expands and fades before the next impact.
+                val rippleAge = (cycle - .76f) / .24f
+                val splashX = x
+                val splashY = localWaterline + h * .018f
+                val rippleX = 3f + rippleAge * (16f + bass * 22f + beat * 18f)
+                val rippleY = rippleX * (.22f + body * .08f)
+                val alpha = ((1f - rippleAge) * (.20f + air * .14f + beat * .22f)).coerceIn(0f, .45f)
+                drawOval(
+                    color = Color(0xFFB6E7E2).copy(alpha = alpha),
+                    topLeft = Offset(splashX - rippleX, splashY - rippleY),
+                    size = Size(rippleX * 2f, rippleY * 2f),
+                    style = Stroke(width = 1f + air * .8f + beat * 1.2f)
+                )
+                if (rippleAge < .12f) {
+                    val splashAlpha = (1f - rippleAge / .12f) * (.18f + beat * .30f)
+                    drawLine(
+                        Color(0xFFD8FFF2).copy(alpha = splashAlpha),
+                        Offset(splashX, splashY),
+                        Offset(splashX - 2f, splashY - 4f - bass * 5f),
+                        strokeWidth = 1f + beat * 1.4f,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        Color(0xFFD8FFF2).copy(alpha = splashAlpha),
+                        Offset(splashX, splashY),
+                        Offset(splashX + 3f, splashY - 3f - bass * 4f),
+                        strokeWidth = 1f + beat * 1.4f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+
+        // A beat sends an additional broad wave across the pond.
+        if (beat > .035f) {
+            val ringX = w * .52f
+            val ringY = waterline + h * .10f
+            val ringRadius = w * (.06f + beat * .20f + bass * .035f)
+            drawOval(
+                color = Color(0xFFA6DED4).copy(alpha = beat * .22f),
+                topLeft = Offset(ringX - ringRadius, ringY - ringRadius * .22f),
+                size = Size(ringRadius * 2f, ringRadius * .44f),
+                style = Stroke(width = 1f + beat * 4f)
+            )
+        }
+
+        // Faint reflections stretch across the dark water and break apart on each beat.
+        repeat(8) { line ->
+            val y = waterline + h * (.10f + line * .047f)
+            val x = w * (.12f + (line * 37 % 70) / 100f)
+            val length = w * (.035f + air * .09f + beat * .06f)
+            val shimmer = (.05f + air * .10f + beat * .08f) * (.55f + .45f * sin(phase * (1 + line % 3) + line))
+            drawLine(
+                Color(0xFFBDDCD5).copy(alpha = shimmer.coerceIn(0f, .34f)),
+                Offset(x - length, y + sin(phase + line) * h * .006f),
+                Offset(x + length, y - sin(phase + line) * h * .006f),
+                strokeWidth = .8f + air * .8f + beat
             )
         }
     }
