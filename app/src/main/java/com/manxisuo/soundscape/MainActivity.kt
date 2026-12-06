@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -198,9 +200,13 @@ private fun SoundscapeScreen(frame: AudioFrame, onStart: () -> Unit, onStop: () 
 
 @Composable
 private fun BandPill(name: String, value: Float) {
-    Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x2AFFFFFF)).padding(horizontal = 11.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.width(76.dp).clip(RoundedCornerShape(20.dp)).background(Color(0x2AFFFFFF)).padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(name, color = muted, fontSize = 10.sp)
-        Text("  ${((value * 100).toInt()).coerceIn(0, 100)}", color = ivory, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        Text(" ${((value * 100).toInt()).coerceIn(0, 100).toString().padStart(3, '0')}", color = ivory, fontSize = 10.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace)
     }
 }
 
@@ -217,7 +223,7 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Mo
         repeat(82) { index ->
             val x = random.nextFloat() * w
             val y = random.nextFloat() * h * .65f
-            val twinkle = (.12f + .30f * (0.5f + 0.5f * sin(phase * (0.35f + index % 5 * .08f) + index)) + frame.air * .30f + pulse * .42f * (index % 4 * .18f + .28f)).coerceIn(0f, .96f)
+            val twinkle = (.12f + .30f * (0.5f + 0.5f * sin(phase * (1 + index % 5) + index)) + frame.air * .30f + pulse * .42f * (index % 4 * .18f + .28f)).coerceIn(0f, .96f)
             val radius = (if (index % 9 == 0) 1.7f else .8f) + frame.air * .9f + pulse * (index % 3 * .45f)
             drawCircle(Color(0xFFCDE7E6).copy(alpha = twinkle), radius, Offset(x, y))
         }
@@ -232,9 +238,10 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Mo
             val seed = Random(index * 71 + 13)
             val baseX = seed.nextFloat() * w
             val baseY = h * (.28f + seed.nextFloat() * .34f)
-            val drift = phase * (3f + frame.air * 32f) * (if (index % 2 == 0) 1f else -1f)
-            val x = (baseX + drift + w) % w
-            val y = baseY + sin(phase * .8f + index * 1.7f) * (3f + frame.air * 14f)
+            val travel = 8f + frame.air * 22f
+            val safeBaseX = baseX.coerceIn(travel + 1f, w - travel - 1f)
+            val x = safeBaseX + sin(phase * (1 + index % 3) + index) * travel
+            val y = baseY + sin(phase * 2f + index * 1.7f) * (3f + frame.air * 14f)
             val shimmer = (.08f + frame.air * .60f + pulse * .36f * (index % 5 * .12f + .35f)).coerceIn(0f, .9f)
             val tail = 3f + frame.air * 18f + pulse * 25f
             drawLine(Color(0xFFB8F2E4).copy(alpha = shimmer * .7f), Offset(x, y), Offset(x - tail * .25f, y - tail), strokeWidth = .7f + frame.air * .7f + pulse)
@@ -248,8 +255,8 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Mo
             for (i in 0..points) {
                 val x = w * i / points
                 val t = i.toFloat() / points
-                val swell = sin(t * 2.7f * PI.toFloat() + phase * (.35f + layer * .08f) + phaseOffset)
-                val ripple = sin(t * 7.4f * PI.toFloat() - phase * .7f + phaseOffset * 2f)
+                val swell = sin(t * 2.7f * PI.toFloat() + phase * (1 + layer) + phaseOffset)
+                val ripple = sin(t * 7.4f * PI.toFloat() - phase * 2f + phaseOffset * 2f)
                 val music = (frame.bass * 48f + frame.body * 36f + frame.air * 18f + pulse * 58f) * sin(t * 4f * PI.toFloat() + phase)
                 val y = base + swell * amplitude * (1f + frame.bass * .45f) + ripple * amplitude * .24f + music
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
@@ -262,7 +269,7 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Mo
             for (i in 0..points) {
                 val x = w * i / points
                 val t = i.toFloat() / points
-                val y = base + sin(t * 2.7f * PI.toFloat() + phase * (.35f + layer * .08f) + phaseOffset) * amplitude * (1f + frame.bass * .65f) + sin(t * 7.4f * PI.toFloat() - phase * .7f + phaseOffset * 2f) * amplitude * (.24f + frame.air * .28f) + (frame.bass * 48f + frame.body * 36f + frame.air * 18f + pulse * 58f) * sin(t * 4f * PI.toFloat() + phase)
+                val y = base + sin(t * 2.7f * PI.toFloat() + phase * (1 + layer) + phaseOffset) * amplitude * (1f + frame.bass * .65f) + sin(t * 7.4f * PI.toFloat() - phase * 2f + phaseOffset * 2f) * amplitude * (.24f + frame.air * .28f) + (frame.bass * 48f + frame.body * 36f + frame.air * 18f + pulse * 58f) * sin(t * 4f * PI.toFloat() + phase)
                 if (i == 0) crest.moveTo(x, y) else crest.lineTo(x, y)
             }
             drawPath(crest, color.copy(alpha = alpha * .65f), style = Stroke(width = if (layer == 2) 1.8f else 1.1f, cap = StrokeCap.Round))
@@ -275,7 +282,7 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Mo
         repeat(24) { i ->
             val t = i / 23f
             val x = t * w
-            val y = horizon + h * .15f + sin(t * 8f * PI.toFloat() + phase * 1.4f) * (5f + frame.bass * 19f + pulse * 15f)
+            val y = horizon + h * .15f + sin(t * 8f * PI.toFloat() + phase * 2f) * (5f + frame.bass * 19f + pulse * 15f)
             val spread = (1f - t) * .35f + .12f
             drawLine(Color(0xFFBCE9DC).copy(alpha = .08f + frame.air * .28f + pulse * .15f), Offset(x - w * .018f, y), Offset(x + w * spread, y), strokeWidth = .7f + frame.air * .5f)
         }
