@@ -624,51 +624,34 @@ private fun summarizeSound(samples: List<AudioFrame>): SoundSummary {
 @Composable
 private fun SceneSelector(selected: SoundScene, onSelect: (SoundScene) -> Unit) {
     val scrollState = rememberScrollState()
-    Column(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(scrollState),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SoundScene.entries.forEach { scene ->
-                    val active = scene == selected
-                    Row(
-                        modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                            .background(if (active) Color(0x333BE0C0) else Color(0x16FFFFFF))
-                            .clickable { onSelect(scene) }
-                            .padding(horizontal = 11.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(scene.glyph, color = if (active) teal else muted, fontSize = 13.sp)
-                        Text(scene.label, color = if (active) ivory else muted, fontSize = 11.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
-                    }
-                }
-            }
-            if (scrollState.maxValue > scrollState.value) {
-                Box(
-                    Modifier.align(Alignment.CenterEnd)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color.Transparent, Color(0xE6101220), Color(0xF2101220)),
-                                startX = 0f,
-                                endX = 112f
-                            )
-                        )
-                        .padding(start = 22.dp, end = 4.dp, top = 5.dp, bottom = 5.dp)
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(scrollState),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SoundScene.entries.forEach { scene ->
+                val active = scene == selected
+                Row(
+                    modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                        .background(if (active) Color(0x333BE0C0) else Color(0x16FFFFFF))
+                        .clickable { onSelect(scene) }
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("← 左滑", color = teal, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    Text(scene.glyph, color = if (active) teal else muted, fontSize = 13.sp)
+                    Text(scene.label, color = if (active) ivory else muted, fontSize = 11.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
                 }
             }
         }
         if (scrollState.maxValue > scrollState.value) {
             Text(
-                "向左滑动查看更多场景",
-                modifier = Modifier.fillMaxWidth().padding(top = 5.dp, end = 4.dp),
-                color = muted.copy(alpha = .76f),
-                fontSize = 10.sp,
-                textAlign = TextAlign.End
+                "▸",
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp),
+                color = muted.copy(alpha = .75f),
+                fontSize = 18.sp,
+                lineHeight = 18.sp
             )
         }
     }
