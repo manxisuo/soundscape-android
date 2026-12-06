@@ -24,12 +24,12 @@ data class SoundSummary(
     val motion: String,
 ) {
     fun toPromptText(): String = """
-        节奏：$tempo
-        能量变化：$energy
-        低频：$bass
-        高频明暗：$brightness
-        节拍感：$pulse
-        这一段的走向：$motion
+        诗句步调参考：$tempo
+        情绪张力参考：$energy
+        意象重量感参考：$bass
+        画面明暗参考：$brightness
+        句式疏密参考：$pulse
+        情绪走势参考：$motion
     """.trimIndent()
 }
 
@@ -141,11 +141,13 @@ object PoemWriter {
         require(model.isNotBlank()) { "请填写模型名称" }
         val endpoint = baseUrl.trim().trimEnd('/') + "/chat/completions"
         val instruction = """
-            你是一位把声音转化为中文诗句的诗人。根据给出的本地音频统计特征，写一段与声音的节奏、明暗和能量变化相呼应的短诗。
+            你是一位中文诗人。根据给出的抽象创作参数写诗：它们只用于控制诗句步调、情绪张力、意象轻重、画面明暗和句式疏密，不是诗歌的描写对象，也不要逐项翻译成声音意象。
             诗体：${style.label}。${style.instruction}
-            通用规则：只输出诗句，不超过 8 行、80 个汉字；语言具体、有画面感，避免解释分析，避免声称知道歌曲名称、歌词或确切情绪。优先遵循所选诗体的行数与结构。
-            上一段文字（保持意象连贯，但不要重复）：${previousPoem.ifBlank { "无，这是开篇。" }}
-            当前 15 秒的声音特征：
+            题材请从人物与关系、日常生活、旅途、城市、动物、记忆、季节、天气、植物等非声音主题中自然选择，并在连续创作时更换题材和意象；不要每首都写自然风景。
+            不要把声音、音乐、歌曲、耳朵、音符、声波、频率、节拍或旋律作为诗歌主体，也不要直接描写“正在聆听”。这些内容至多偶尔作为不抢主题的背景比喻。
+            通用规则：只输出诗句，不超过 8 行、80 个汉字；语言具体、有画面感，避免解释分析。优先遵循所选诗体的行数与结构。
+            上一段文字（仅用于避免重复题材、意象和措辞，不要求延续其主题）：${previousPoem.ifBlank { "无，这是开篇。" }}
+            当前创作参数：
             ${summary.toPromptText()}
         """.trimIndent()
         val payload = JSONObject()

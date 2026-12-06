@@ -584,32 +584,36 @@ private fun summarizeSound(samples: List<AudioFrame>): SoundSummary {
     val pulse = mean(samples, AudioFrame::beat)
     val delta = last - first
     val motion = when {
-        delta > .025f -> "由弱渐强"
-        delta < -.025f -> "由强渐弱"
-        else -> "整体平稳，有细微起伏"
+        delta > .025f -> "情绪逐渐升起"
+        delta < -.025f -> "情绪渐渐收束"
+        else -> "情绪平稳，含有细微变化"
     }
     return SoundSummary(
         tempo = when {
-            pulse > .22f -> "脉冲鲜明，节拍感较强"
-            pulse > .09f -> "节奏适中，律动柔和"
-            else -> "脉冲稀疏，整体舒展"
+            pulse > .22f -> "步调利落，适合短句与顿挫"
+            pulse > .09f -> "步调流动，句式可有轻微起伏"
+            else -> "步调舒缓，适合长句与留白"
         },
         energy = when {
-            level > .18f -> "能量充沛"
-            level > .06f -> "能量中等"
-            else -> "能量轻柔"
+            level > .18f -> "情绪张力充沛"
+            level > .06f -> "情绪张力温和"
+            else -> "情绪克制、安静"
         },
         bass = when {
-            bass > body * 1.15f -> "低沉、厚实"
-            bass < body * .72f -> "轻盈，低频克制"
-            else -> "温和，与中频相融"
+            bass > body * 1.15f -> "意象可厚重、沉稳"
+            bass < body * .72f -> "意象可轻盈、克制"
+            else -> "意象温润、平衡"
         },
         brightness = when {
-            air > body * .9f -> "明亮，带细碎高频"
-            air < body * .35f -> "柔暗、圆润"
-            else -> "明暗均衡"
+            air > body * .9f -> "画面清朗、明亮"
+            air < body * .35f -> "画面柔暗、圆润"
+            else -> "画面明暗平衡"
         },
-        pulse = "瞬态强度 ${"%.2f".format(java.util.Locale.US, pulse)}，不是精确 BPM",
+        pulse = when {
+            pulse > .22f -> "句式顿挫鲜明"
+            pulse > .09f -> "句式松紧适中"
+            else -> "句式舒展，留白较多"
+        },
         motion = motion,
     )
 }
