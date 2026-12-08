@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
                 val rawFrame by AudioVisualState.frames.collectAsState()
                 val frame by AudioVisualState.visualFrames.collectAsState()
                 var showAudioPermissionInfo by remember { mutableStateOf(false) }
+                var pendingMicrophoneCapture by remember { mutableStateOf(false) }
                 val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
                     if (result.resultCode == RESULT_OK && result.data != null) {
                         val service = Intent(this, PlaybackCaptureService::class.java)
@@ -126,14 +127,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-                    if (granted) launcher.launch(projectionManager.createScreenCaptureIntent())
+                    if (granted) {
+                        if (pendingMicrophoneCapture) {
+                            val service = Intent(this, PlaybackCaptureService::class.java).setAction(PlaybackCaptureService.ACTION_START_MICROPHONE)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, service) else startService(service)
+                        } else {
+                            launcher.launch(projectionManager.createScreenCaptureIntent())
+                        }
+                    }
                 }
                 SoundscapeScreen(
                     frame = frame,
                     rawFrame = rawFrame,
-                    onStart = {
+                    onStart = { useMicrophone ->
+                        pendingMicrophoneCapture = useMicrophone
                         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            launcher.launch(projectionManager.createScreenCaptureIntent())
+                            if (useMicrophone) {
+                                val service = Intent(this, PlaybackCaptureService::class.java).setAction(PlaybackCaptureService.ACTION_START_MICROPHONE)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, service) else startService(service)
+                            } else {
+                                launcher.launch(projectionManager.createScreenCaptureIntent())
+                            }
                         } else showAudioPermissionInfo = true
                     },
                     onStop = {
@@ -143,8 +157,8 @@ class MainActivity : ComponentActivity() {
                 if (showAudioPermissionInfo) {
                     AlertDialog(
                         onDismissRequest = { showAudioPermissionInfo = false },
-                        title = { Text("允许感应系统播放音频") },
-                        text = { Text("Android 将请求音频权限，以读取符合条件的应用播放流。声屿只分析本机音频特征，不打开麦克风，也不保存或上传声音。") },
+                        title = { Text(if (pendingMicrophoneCapture) "允许使用话筒" else "允许感应系统播放音频") },
+                        text = { Text(if (pendingMicrophoneCapture) "声屿会在你开启感应时实时分析话筒输入，只提取音量、频段和节奏等特征用于画面与诗句，不保存或上传原始录音。感应期间状态栏会显示前台服务通知。" else "Android 将请求录音权限和系统音频捕获授权，以读取符合条件的应用播放流。声屿只分析本机音频特征，不保存或上传声音。") },
                         confirmButton = {
                             TextButton(onClick = {
                                 showAudioPermissionInfo = false
@@ -200,8 +214,9 @@ private data class LlmDebugEntry(
 )
 
 @Composable
-private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: () -> Unit, onStop: () -> Unit) {
+private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (Boolean) -> Unit, onStop: () -> Unit) {
     var selectedScene by remember { mutableStateOf(SoundScene.FOREST) }
+    var useMicrophone by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val llmSettings = remember(context) { LlmSettings(context) }
     var hasLlmKey by remember { mutableStateOf(llmSettings.hasApiKey()) }
@@ -364,6 +379,18 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
             }
             Spacer(Modifier.height(28.dp))
             SceneSelector(selectedScene) { selectedScene = it }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(false to "系统播放", true to "话筒输入").forEach { (microphone, label) ->
+                    Surface(
+                        modifier = Modifier.clickable(enabled = !frame.active) { useMicrophone = microphone },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (useMicrophone == microphone) Color(0xFF203A3A) else Color(0x3325283A),
+                    ) {
+                        Text(label, color = if (useMicrophone == microphone) teal else muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp))
+                    }
+                }
+            }
             Spacer(Modifier.weight(.55f))
             PoemPanel(poem, poemStatus, hasLlmKey, onConfigure = { apiKeyDraft = ""; showLlmSettings = true })
             Spacer(Modifier.weight(.55f))
@@ -382,11 +409,11 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
                         BandPill("星尘", frame.air)
                     }
                 } else {
-                    Text("仅分析设备内播放的音频 · 不使用麦克风", color = muted.copy(alpha = .74f), fontSize = 11.sp, textAlign = TextAlign.Center)
+                    Text(if (useMicrophone) "使用话筒实时感应环境声音" else "感应设备内播放的音乐或视频声音", color = muted.copy(alpha = .74f), fontSize = 11.sp, textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.height(25.dp))
                 Button(
-                    onClick = if (frame.active) onStop else onStart,
+                    onClick = if (frame.active) onStop else { { onStart(useMicrophone) } },
                     shape = RoundedCornerShape(28.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = if (frame.active) Color(0xFF25283A) else Color(0xFFD4F2E8), contentColor = if (frame.active) ivory else Color(0xFF12221F)),
                     modifier = Modifier.fillMaxWidth(.70f).height(54.dp).shadow(if (frame.active) 0.dp else 14.dp, RoundedCornerShape(28.dp), ambientColor = teal.copy(alpha = .18f), spotColor = teal.copy(alpha = .18f))

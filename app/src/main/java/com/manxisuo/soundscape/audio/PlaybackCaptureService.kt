@@ -10,6 +10,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -41,6 +42,12 @@ class PlaybackCaptureService : Service() {
             return START_NOT_STICKY
         }
         if (running) return START_NOT_STICKY
+
+        if (intent?.action == ACTION_START_MICROPHONE) {
+            startForegroundForMicrophone()
+            startMicrophoneReader()
+            return START_NOT_STICKY
+        }
 
         val code = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data = if (Build.VERSION.SDK_INT >= 33) {
@@ -99,11 +106,62 @@ class PlaybackCaptureService : Service() {
             stopSelf()
             return
         }
+        startReading(audioRecord, sampleRate)
+    }
+
+    private fun startForegroundForMicrophone() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(NOTIFICATION_ID, buildNotification())
+        }
+    }
+
+    private fun startMicrophoneReader() {
+        val sampleRate = 44_100
+        val channelMask = AudioFormat.CHANNEL_IN_MONO
+        val minSize = AudioRecord.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
+        if (minSize <= 0) {
+            stopSelf()
+            return
+        }
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(sampleRate)
+            .setChannelMask(channelMask)
+            .build()
+        val audioRecord = try {
+            AudioRecord.Builder()
+                .setAudioSource(MediaRecorder.AudioSource.MIC)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(max(minSize * 2, sampleRate / 2))
+                .build()
+        } catch (_: SecurityException) {
+            stopSelf()
+            return
+        }
+        if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
+            audioRecord.release()
+            stopSelf()
+            return
+        }
+        startReading(audioRecord, sampleRate, channelCount = 1)
+    }
+
+    private fun startReading(audioRecord: AudioRecord, sampleRate: Int, channelCount: Int = 2) {
         recorder = audioRecord
         running = true
-        audioRecord.startRecording()
+        try {
+            audioRecord.startRecording()
+        } catch (_: SecurityException) {
+            audioRecord.release()
+            recorder = null
+            running = false
+            stopSelf()
+            return
+        }
         val samples = ShortArray(2048)
-        val analyzer = SpectrumAnalyzer(sampleRate)
+        val analyzer = SpectrumAnalyzer(sampleRate, channelCount)
         serviceScope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             while (isActive && running) {
@@ -148,6 +206,7 @@ class PlaybackCaptureService : Service() {
 
     companion object {
         const val ACTION_START = "com.manxisuo.soundscape.START_CAPTURE"
+        const val ACTION_START_MICROPHONE = "com.manxisuo.soundscape.START_MICROPHONE"
         const val ACTION_STOP = "com.manxisuo.soundscape.STOP_CAPTURE"
         const val EXTRA_RESULT_CODE = "projection_result_code"
         const val EXTRA_RESULT_DATA = "projection_result_data"

@@ -7,7 +7,7 @@ import kotlin.math.sqrt
 import kotlin.math.ln
 
 /** Small radix-2 FFT and smoothed perceptual band meter for live rendering. */
-internal class SpectrumAnalyzer(private val sampleRate: Int) {
+internal class SpectrumAnalyzer(private val sampleRate: Int, private val channelCount: Int = 2) {
     private val n = 1024
     private val real = DoubleArray(n)
     private val imag = DoubleArray(n)
@@ -20,10 +20,13 @@ internal class SpectrumAnalyzer(private val sampleRate: Int) {
 
     fun analyze(buffer: ShortArray, count: Int): AudioFrame {
         var rmsSum = 0.0
-        val usable = minOf(count, n * 2)
+        val usable = minOf(count, n * channelCount)
         for (i in 0 until n) {
-            val sample = if (i * 2 + 1 < usable) {
-                (buffer[i * 2].toInt() + buffer[i * 2 + 1].toInt()) / 2.0
+            val firstChannelIndex = i * channelCount
+            val sample = if (firstChannelIndex + channelCount <= usable) {
+                var sum = 0.0
+                for (channel in 0 until channelCount) sum += buffer[firstChannelIndex + channel].toInt()
+                sum / channelCount
             } else 0.0
             val normalized = sample / 32768.0
             rmsSum += normalized * normalized
