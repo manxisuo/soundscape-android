@@ -7,8 +7,10 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -30,8 +32,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
@@ -60,6 +62,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -87,7 +91,9 @@ import com.manxisuo.soundscape.audio.PlaybackCaptureService
 import com.manxisuo.soundscape.poetry.LlmSettings
 import com.manxisuo.soundscape.poetry.PoemStyle
 import com.manxisuo.soundscape.poetry.PoemWriter
-import com.manxisuo.soundscape.poetry.SoundSummary
+import com.manxisuo.soundscape.poetry.summarizeSound
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.CancellationException
@@ -108,12 +114,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(10, 12, 23)
-        window.navigationBarColor = android.graphics.Color.rgb(10, 12, 23)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         setContent {
             MaterialTheme {
-                val rawFrame by AudioVisualState.frames.collectAsState()
-                val frame by AudioVisualState.visualFrames.collectAsState()
                 var showAudioPermissionInfo by remember { mutableStateOf(false) }
                 var pendingMicrophoneCapture by remember { mutableStateOf(false) }
                 val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -137,8 +143,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 SoundscapeScreen(
-                    frame = frame,
-                    rawFrame = rawFrame,
                     onStart = { useMicrophone ->
                         pendingMicrophoneCapture = useMicrophone
                         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -213,10 +217,15 @@ private data class LlmDebugEntry(
     val detail: String,
 )
 
+private val sceneSaver = Saver<SoundScene, String>(
+    save = { it.name },
+    restore = { runCatching { SoundScene.valueOf(it) }.getOrDefault(SoundScene.FOREST) },
+)
+
 @Composable
-private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (Boolean) -> Unit, onStop: () -> Unit) {
-    var selectedScene by remember { mutableStateOf(SoundScene.FOREST) }
-    var useMicrophone by remember { mutableStateOf(false) }
+private fun SoundscapeScreen(onStart: (Boolean) -> Unit, onStop: () -> Unit) {
+    var selectedScene by rememberSaveable(stateSaver = sceneSaver) { mutableStateOf(SoundScene.FOREST) }
+    var useMicrophone by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val llmSettings = remember(context) { LlmSettings(context) }
     var hasLlmKey by remember { mutableStateOf(llmSettings.hasApiKey()) }
@@ -230,10 +239,13 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
     var visualSmoothing by remember { mutableStateOf(llmSettings.visualSmoothing) }
     var poemStyleMenuExpanded by remember { mutableStateOf(false) }
     var apiKeyDraft by remember { mutableStateOf("") }
-    var poem by remember { mutableStateOf("") }
-    var poemStatus by remember { mutableStateOf("开始感应后，声音会写成诗") }
-    var previousPoem by remember { mutableStateOf("") }
+    var poem by rememberSaveable { mutableStateOf("") }
+    var poemStatus by rememberSaveable { mutableStateOf("开始感应后，声音会写成诗") }
+    var previousPoem by rememberSaveable { mutableStateOf("") }
     var showLlmDebug by remember { mutableStateOf(false) }
+    val captureActive by remember {
+        AudioVisualState.frames.map { it.active }.distinctUntilChanged()
+    }.collectAsState(initial = AudioVisualState.frames.value.active)
     val llmDebugEntries = remember { mutableStateListOf<LlmDebugEntry>() }
     val recordDebugEntry: (LlmDebugEntry) -> Unit = { entry ->
         val index = llmDebugEntries.indexOfFirst { it.id == entry.id }
@@ -245,8 +257,18 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
         AudioVisualState.setResponseSmoothing(visualSmoothing)
     }
 
-    LaunchedEffect(rawFrame.active, hasLlmKey, apiBaseUrl, apiModel, activePoemStyle, activeMinimumAudioLevel) {
-        if (!rawFrame.active) {
+    val reloadSettings = {
+        apiBaseUrl = llmSettings.baseUrl
+        apiModel = llmSettings.model
+        poemStyle = llmSettings.poemStyle
+        minimumAudioLevel = llmSettings.minimumAudioLevel
+        visualSmoothing = llmSettings.visualSmoothing
+        apiKeyDraft = ""
+        poemStyleMenuExpanded = false
+    }
+
+    LaunchedEffect(captureActive, hasLlmKey, apiBaseUrl, apiModel, activePoemStyle, activeMinimumAudioLevel) {
+        if (!captureActive) {
             poemStatus = if (hasLlmKey) "开始感应后，声音会写成诗" else "配置 LLM 后，让声音成为诗句"
             return@LaunchedEffect
         }
@@ -259,16 +281,20 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
             val segment = mutableListOf<AudioFrame>()
             var activeFrameCount = 0
             var peakLevel = 0f
+            var peakBeat = 0f
+            AudioVisualState.takeInterval()
             repeat(15) {
                 delay(1_000)
-                val current = AudioVisualState.frames.value
-                if (current.active) {
-                    activeFrameCount++
-                    peakLevel = maxOf(peakLevel, current.level)
-                    if (current.level >= activeMinimumAudioLevel) segment += current
+                val interval = AudioVisualState.takeInterval()
+                if (interval.frames <= 0) return@repeat
+                activeFrameCount++
+                peakLevel = maxOf(peakLevel, interval.peakLevel)
+                peakBeat = maxOf(peakBeat, interval.beat)
+                if (interval.peakLevel >= activeMinimumAudioLevel) {
+                    segment += AudioFrame(true, interval.level, interval.bass, interval.body, interval.air, interval.beat)
                 }
             }
-            val sampleInfo = "有效采样 ${segment.size}/15 · 活跃帧 $activeFrameCount/15 · 峰值 ${"%.4f".format(Locale.US, peakLevel)} · 阈值 ${"%.4f".format(Locale.US, activeMinimumAudioLevel)}"
+            val sampleInfo = "有效采样 ${segment.size}/15 · 活跃秒 $activeFrameCount/15 · 响度峰值 ${"%.4f".format(Locale.US, peakLevel)} · 节拍峰值 ${"%.2f".format(Locale.US, peakBeat)} · 阈值 ${"%.4f".format(Locale.US, activeMinimumAudioLevel)}"
             if (segment.size < 6) {
                 poemStatus = "等待可捕获的音乐或视频声音…"
                 recordDebugEntry(
@@ -278,7 +304,7 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
                         outcome = LlmDebugOutcome.NOT_SENT,
                         model = apiModel,
                         sampleInfo = sampleInfo,
-                        detail = "本轮有效采样不足 6 次，没有发起模型请求。",
+                        detail = "本轮有声音的秒数不足 6，没有发起模型请求。",
                     ),
                 )
                 continue
@@ -345,17 +371,10 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
             }
         }
     }
-    val transition = rememberInfiniteTransition(label = "ambient motion")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "wave phase"
-    )
     Box(Modifier.fillMaxSize().background(midnight)) {
-        SoundCanvas(frame, phase, selectedScene, Modifier.fillMaxSize())
+        SoundCanvas(selectedScene, Modifier.fillMaxSize())
         Column(
-            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 25.dp, vertical = 25.dp),
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 25.dp, vertical = 25.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -368,12 +387,12 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
                 }
                 Spacer(Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(if (frame.active) "● 正在感应" else "场景 · ${selectedScene.ordinal + 1}", color = if (frame.active) teal else muted.copy(alpha = .78f), fontSize = 11.sp, letterSpacing = .5.sp)
+                    Text(if (captureActive) "● 正在感应" else "场景 · ${selectedScene.ordinal + 1}", color = if (captureActive) teal else muted.copy(alpha = .78f), fontSize = 11.sp, letterSpacing = .5.sp)
                     Text(
                         if (hasLlmKey) "LLM 设置" else "配置 LLM",
                         color = if (hasLlmKey) muted else teal,
                         fontSize = 11.sp,
-                        modifier = Modifier.clickable { apiKeyDraft = ""; showLlmSettings = true }.padding(top = 6.dp)
+                        modifier = Modifier.clickable { reloadSettings(); showLlmSettings = true }.padding(top = 6.dp)
                     )
                 }
             }
@@ -383,7 +402,7 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(false to "系统播放", true to "话筒输入").forEach { (microphone, label) ->
                     Surface(
-                        modifier = Modifier.clickable(enabled = !frame.active) { useMicrophone = microphone },
+                        modifier = Modifier.clickable(enabled = !captureActive) { useMicrophone = microphone },
                         shape = RoundedCornerShape(18.dp),
                         color = if (useMicrophone == microphone) Color(0xFF203A3A) else Color(0x3325283A),
                     ) {
@@ -392,43 +411,40 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
                 }
             }
             Spacer(Modifier.weight(.55f))
-            PoemPanel(poem, poemStatus, hasLlmKey, onConfigure = { apiKeyDraft = ""; showLlmSettings = true })
+            PoemPanel(poem, poemStatus, hasLlmKey, onConfigure = { reloadSettings(); showLlmSettings = true })
             Spacer(Modifier.weight(.55f))
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Text(if (frame.active) "声音正在塑造" else selectedScene.headline, color = ivory, fontSize = 26.sp, fontWeight = FontWeight.Light, letterSpacing = 1.2.sp, textAlign = TextAlign.Center)
+                Text(if (captureActive) "声音正在塑造" else selectedScene.headline, color = ivory, fontSize = 26.sp, fontWeight = FontWeight.Light, letterSpacing = 1.2.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    if (frame.active && frame.level < .004f) "等待可捕获的音乐或视频声音…" else selectedScene.description,
-                    color = muted, fontSize = 13.sp, letterSpacing = .5.sp, textAlign = TextAlign.Center
-                )
+                if (captureActive) {
+                    QuietOrSceneLine(selectedScene.description)
+                } else {
+                    Text(selectedScene.description, color = muted, fontSize = 13.sp, letterSpacing = .5.sp, textAlign = TextAlign.Center)
+                }
                 Spacer(Modifier.height(23.dp))
-                if (frame.active) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BandPill("低频", frame.bass)
-                        BandPill("律动", frame.body)
-                        BandPill("星尘", frame.air)
-                    }
+                if (captureActive) {
+                    BandRow()
                 } else {
                     Text(if (useMicrophone) "使用话筒实时感应环境声音" else "感应设备内播放的音乐或视频声音", color = muted.copy(alpha = .74f), fontSize = 11.sp, textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.height(25.dp))
                 Button(
-                    onClick = if (frame.active) onStop else { { onStart(useMicrophone) } },
+                    onClick = if (captureActive) onStop else { { onStart(useMicrophone) } },
                     shape = RoundedCornerShape(28.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = if (frame.active) Color(0xFF25283A) else Color(0xFFD4F2E8), contentColor = if (frame.active) ivory else Color(0xFF12221F)),
-                    modifier = Modifier.fillMaxWidth(.70f).height(54.dp).shadow(if (frame.active) 0.dp else 14.dp, RoundedCornerShape(28.dp), ambientColor = teal.copy(alpha = .18f), spotColor = teal.copy(alpha = .18f))
+                    colors = ButtonDefaults.buttonColors(containerColor = if (captureActive) Color(0xFF25283A) else Color(0xFFD4F2E8), contentColor = if (captureActive) ivory else Color(0xFF12221F)),
+                    modifier = Modifier.fillMaxWidth(.70f).height(54.dp).shadow(if (captureActive) 0.dp else 14.dp, RoundedCornerShape(28.dp), ambientColor = teal.copy(alpha = .18f), spotColor = teal.copy(alpha = .18f))
                 ) {
-                    Text(if (frame.active) "结束聆听" else "开始感应", fontSize = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp)
+                    Text(if (captureActive) "结束聆听" else "开始感应", fontSize = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp)
                 }
                 Spacer(Modifier.height(14.dp))
-                Text(if (frame.active) "由系统安全授权 · 随时可以停止" else "戴上耳机，或播放一段喜欢的音乐", color = muted.copy(alpha = .72f), fontSize = 11.sp)
+                Text(if (captureActive) "由系统安全授权 · 随时可以停止" else "戴上耳机，或播放一段喜欢的音乐", color = muted.copy(alpha = .72f), fontSize = 11.sp)
             }
         }
     }
     if (showLlmSettings) {
         AlertDialog(
             onDismissRequest = {
-                visualSmoothing = llmSettings.visualSmoothing
+                reloadSettings()
                 showLlmSettings = false
             },
             title = { Text("配置诗句生成") },
@@ -436,6 +452,7 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
                 Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("启用后聆听期间每 15 秒请求一次。只发送音频特征摘要，不发送原始声音；模型调用会产生费用。接口需兼容 OpenAI Chat Completions，并使用 HTTPS。", fontSize = 12.sp, color = muted)
                     TextButton(onClick = {
+                        reloadSettings()
                         showLlmSettings = false
                         showLlmDebug = true
                     }) { Text("打开临时调用调试界面") }
@@ -522,7 +539,7 @@ private fun SoundscapeScreen(frame: AudioFrame, rawFrame: AudioFrame, onStart: (
             },
             dismissButton = {
                 TextButton(onClick = {
-                    visualSmoothing = llmSettings.visualSmoothing
+                    reloadSettings()
                     showLlmSettings = false
                 }) { Text("取消") }
             }
@@ -635,53 +652,6 @@ private fun PoemPanel(poem: String, status: String, configured: Boolean, onConfi
     }
 }
 
-private fun summarizeSound(samples: List<AudioFrame>): SoundSummary {
-    fun mean(part: List<AudioFrame>, pick: (AudioFrame) -> Float): Float =
-        if (part.isEmpty()) 0f else part.sumOf { pick(it).toDouble() }.toFloat() / part.size
-    val fifth = (samples.size / 5).coerceAtLeast(1)
-    val first = mean(samples.take(fifth), AudioFrame::level)
-    val last = mean(samples.takeLast(fifth), AudioFrame::level)
-    val level = mean(samples, AudioFrame::level)
-    val bass = mean(samples, AudioFrame::bass)
-    val body = mean(samples, AudioFrame::body)
-    val air = mean(samples, AudioFrame::air)
-    val pulse = mean(samples, AudioFrame::beat)
-    val delta = last - first
-    val motion = when {
-        delta > .025f -> "情绪逐渐升起"
-        delta < -.025f -> "情绪渐渐收束"
-        else -> "情绪平稳，含有细微变化"
-    }
-    return SoundSummary(
-        tempo = when {
-            pulse > .22f -> "步调利落，适合短句与顿挫"
-            pulse > .09f -> "步调流动，句式可有轻微起伏"
-            else -> "步调舒缓，适合长句与留白"
-        },
-        energy = when {
-            level > .18f -> "情绪张力充沛"
-            level > .06f -> "情绪张力温和"
-            else -> "情绪克制、安静"
-        },
-        bass = when {
-            bass > body * 1.15f -> "意象可厚重、沉稳"
-            bass < body * .72f -> "意象可轻盈、克制"
-            else -> "意象温润、平衡"
-        },
-        brightness = when {
-            air > body * .9f -> "画面清朗、明亮"
-            air < body * .35f -> "画面柔暗、圆润"
-            else -> "画面明暗平衡"
-        },
-        pulse = when {
-            pulse > .22f -> "句式顿挫鲜明"
-            pulse > .09f -> "句式松紧适中"
-            else -> "句式舒展，留白较多"
-        },
-        motion = motion,
-    )
-}
-
 @Composable
 private fun SceneSelector(selected: SoundScene, onSelect: (SoundScene) -> Unit) {
     val scrollState = rememberScrollState()
@@ -719,6 +689,48 @@ private fun SceneSelector(selected: SoundScene, onSelect: (SoundScene) -> Unit) 
 }
 
 @Composable
+private fun QuietOrSceneLine(description: String) {
+    val quiet by remember {
+        AudioVisualState.visualFrames
+            .map { it.level < .004f }
+            .distinctUntilChanged()
+    }.collectAsState(initial = AudioVisualState.visualFrames.value.level < .004f)
+    Text(
+        if (quiet) "等待可捕获的音乐或视频声音…" else description,
+        color = muted,
+        fontSize = 13.sp,
+        letterSpacing = .5.sp,
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun BandRow() {
+    val bands by remember {
+        AudioVisualState.visualFrames.map { frame ->
+            Triple(
+                (frame.bass * 100f).toInt().coerceIn(0, 100),
+                (frame.body * 100f).toInt().coerceIn(0, 100),
+                (frame.air * 100f).toInt().coerceIn(0, 100),
+            )
+        }.distinctUntilChanged()
+    }.collectAsState(
+        initial = AudioVisualState.visualFrames.value.let { frame ->
+            Triple(
+                (frame.bass * 100f).toInt().coerceIn(0, 100),
+                (frame.body * 100f).toInt().coerceIn(0, 100),
+                (frame.air * 100f).toInt().coerceIn(0, 100),
+            )
+        },
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        BandPill("低频", bands.first / 100f)
+        BandPill("律动", bands.second / 100f)
+        BandPill("星尘", bands.third / 100f)
+    }
+}
+
+@Composable
 private fun BandPill(name: String, value: Float) {
     Row(
         Modifier.width(76.dp).clip(RoundedCornerShape(20.dp)).background(Color(0x2AFFFFFF)).padding(horizontal = 8.dp, vertical = 7.dp),
@@ -731,7 +743,15 @@ private fun BandPill(name: String, value: Float) {
 }
 
 @Composable
-private fun SoundCanvas(frame: AudioFrame, phase: Float, scene: SoundScene, modifier: Modifier = Modifier) {
+private fun SoundCanvas(scene: SoundScene, modifier: Modifier = Modifier) {
+    val frame by AudioVisualState.visualFrames.collectAsState()
+    val transition = rememberInfiniteTransition(label = "ambient motion")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "wave phase",
+    )
     Crossfade(targetState = scene, label = "world transition") { visibleScene ->
         when (visibleScene) {
             SoundScene.FOREST -> ForestCanvas(frame, phase, modifier)
@@ -746,8 +766,41 @@ private fun SoundCanvas(frame: AudioFrame, phase: Float, scene: SoundScene, modi
     }
 }
 
+/** Floats drawn once from a single Random sequence. */
+private class FrozenNoise(seed: Int, samples: Int) {
+    private val values = FloatArray(samples)
+    init {
+        val random = Random(seed)
+        for (index in values.indices) values[index] = random.nextFloat()
+    }
+    operator fun get(index: Int): Float = values[index]
+}
+
+/** Independent per-item seeds, in the order Random would have produced them. */
+private class FrozenSeeds(count: Int, private val draws: Int, seedFor: (Int) -> Int) {
+    private val values = Array(count) { index ->
+        val random = Random(seedFor(index))
+        FloatArray(draws) { random.nextFloat() }
+    }
+    fun get(index: Int, draw: Int): Float = values[index][draw]
+}
+
+private class FrozenBursts(bursts: Int, particles: Int, draws: Int, seedFor: (Int, Int) -> Int) {
+    private val values = Array(bursts) { burst ->
+        Array(particles) { particle ->
+            val random = Random(seedFor(burst, particle))
+            FloatArray(draws) { random.nextFloat() }
+        }
+    }
+    fun get(burst: Int, particle: Int, draw: Int): Float = values[burst][particle][draw]
+}
+
 @Composable
 private fun SeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    val stars = remember { FrozenNoise(19, 82 * 2) }
+    val sparks = remember { FrozenSeeds(34, 2) { it * 71 + 13 } }
+    val ridgePath = remember { Path() }
+    val crestPath = remember { Path() }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -755,10 +808,9 @@ private fun SeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modi
         drawRect(Brush.verticalGradient(listOf(Color(0xFF101426), Color(0xFF101827), midnight), startY = 0f, endY = h))
         drawCircle(Brush.radialGradient(listOf(Color(0xFF486A83).copy(alpha = .26f + frame.air * .12f), Color.Transparent), center = Offset(w * .52f, h * .45f), radius = w * .72f), radius = w * .72f, center = Offset(w * .52f, h * .45f))
         // Distant stars are deterministic and move only subtly with the music.
-        val random = Random(19)
         repeat(82) { index ->
-            val x = random.nextFloat() * w
-            val y = random.nextFloat() * h * .65f
+            val x = stars[index * 2] * w
+            val y = stars[index * 2 + 1] * h * .65f
             val twinkle = (.12f + .30f * (0.5f + 0.5f * sin(phase * (1 + index % 5) + index)) + frame.air * .30f + pulse * .42f * (index % 4 * .18f + .28f)).coerceIn(0f, .96f)
             val radius = (if (index % 9 == 0) 1.7f else .8f) + frame.air * .9f + pulse * (index % 3 * .45f)
             drawCircle(Color(0xFFCDE7E6).copy(alpha = twinkle), radius, Offset(x, y))
@@ -771,9 +823,8 @@ private fun SeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modi
         // Air-band energy becomes fine aurora sparks; bass hits briefly stretch
         // their trails, giving high frequencies and transients a distinct voice.
         repeat(34) { index ->
-            val seed = Random(index * 71 + 13)
-            val baseX = seed.nextFloat() * w
-            val baseY = h * (.28f + seed.nextFloat() * .34f)
+            val baseX = sparks.get(index, 0) * w
+            val baseY = h * (.28f + sparks.get(index, 1) * .34f)
             val travel = 8f + frame.air * 22f
             val safeBaseX = baseX.coerceIn(travel + 1f, w - travel - 1f)
             val x = safeBaseX + sin(phase * (1 + index % 3) + index) * travel
@@ -786,7 +837,7 @@ private fun SeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modi
 
         val horizon = h * .62f
         fun ridge(layer: Int, amplitude: Float, base: Float, color: Color, alpha: Float, phaseOffset: Float) {
-            val path = Path()
+            ridgePath.rewind()
             val points = 80
             for (i in 0..points) {
                 val x = w * i / points
@@ -795,20 +846,20 @@ private fun SeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modi
                 val ripple = sin(t * 7.4f * PI.toFloat() - phase * 2f + phaseOffset * 2f)
                 val music = (frame.bass * 48f + frame.body * 36f + frame.air * 18f + pulse * 58f) * sin(t * 4f * PI.toFloat() + phase)
                 val y = base + swell * amplitude * (1f + frame.bass * .45f) + ripple * amplitude * .24f + music
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                if (i == 0) ridgePath.moveTo(x, y) else ridgePath.lineTo(x, y)
             }
-            path.lineTo(w, h)
-            path.lineTo(0f, h)
-            path.close()
-            drawPath(path, Brush.verticalGradient(listOf(color.copy(alpha = alpha), Color(0xFF111925).copy(alpha = .92f), midnight), startY = base - amplitude, endY = h))
-            val crest = Path()
+            ridgePath.lineTo(w, h)
+            ridgePath.lineTo(0f, h)
+            ridgePath.close()
+            drawPath(ridgePath, Brush.verticalGradient(listOf(color.copy(alpha = alpha), Color(0xFF111925).copy(alpha = .92f), midnight), startY = base - amplitude, endY = h))
+            crestPath.rewind()
             for (i in 0..points) {
                 val x = w * i / points
                 val t = i.toFloat() / points
                 val y = base + sin(t * 2.7f * PI.toFloat() + phase * (1 + layer) + phaseOffset) * amplitude * (1f + frame.bass * .65f) + sin(t * 7.4f * PI.toFloat() - phase * 2f + phaseOffset * 2f) * amplitude * (.24f + frame.air * .28f) + (frame.bass * 48f + frame.body * 36f + frame.air * 18f + pulse * 58f) * sin(t * 4f * PI.toFloat() + phase)
-                if (i == 0) crest.moveTo(x, y) else crest.lineTo(x, y)
+                if (i == 0) crestPath.moveTo(x, y) else crestPath.lineTo(x, y)
             }
-            drawPath(crest, color.copy(alpha = alpha * .65f), style = Stroke(width = if (layer == 2) 1.8f else 1.1f, cap = StrokeCap.Round))
+            drawPath(crestPath, color.copy(alpha = alpha * .65f), style = Stroke(width = if (layer == 2) 1.8f else 1.1f, cap = StrokeCap.Round))
         }
         ridge(0, h * .045f, horizon - h * .10f, Color(0xFF30485A), .55f, 1.2f)
         ridge(1, h * .055f, horizon - h * .025f, Color(0xFF436F78), .47f, 3.1f)
@@ -827,6 +878,10 @@ private fun SeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modi
 
 @Composable
 private fun ForestCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    val sparks = remember { FrozenSeeds(44, 2) { it * 43 + 7 } }
+    val trunkPath = remember { Path() }
+    val branchPath = remember { Path() }
+    val rootPath = remember { Path() }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -841,12 +896,11 @@ private fun ForestCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
             val height = h * (.20f + (tree % 3) * .055f)
             val sway = sin(phase * (1 + tree % 3) + tree * 1.3f) * (3f + frame.bass * 13f + beat * 7f)
             val crownY = ground - height
-            val trunk = Path().apply {
-                moveTo(x, ground + 8f)
-                cubicTo(x - 5f, ground - height * .32f, x + sway * .35f, ground - height * .62f, x + sway, crownY)
-            }
+            trunkPath.rewind()
+            trunkPath.moveTo(x, ground + 8f)
+            trunkPath.cubicTo(x - 5f, ground - height * .32f, x + sway * .35f, ground - height * .62f, x + sway, crownY)
             val trunkColor = Color(0xFF8A9D75).copy(alpha = .34f + frame.body * .26f)
-            drawPath(trunk, trunkColor, style = Stroke(width = 2.2f + frame.bass * 2.4f, cap = StrokeCap.Round))
+            drawPath(trunkPath, trunkColor, style = Stroke(width = 2.2f + frame.bass * 2.4f, cap = StrokeCap.Round))
 
             repeat(5) { branch ->
                 val progress = .28f + branch * .13f
@@ -857,10 +911,9 @@ private fun ForestCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
                     val side = if (sideIndex == 0) -1f else 1f
                     val tipX = startX + side * span + sway * .12f
                     val tipY = startY - height * (.12f + frame.body * .04f)
-                    val branchPath = Path().apply {
-                        moveTo(startX, startY)
-                        cubicTo(startX + side * 5f, startY - 4f, tipX - side * 6f, tipY + 5f, tipX, tipY)
-                    }
+                    branchPath.rewind()
+                    branchPath.moveTo(startX, startY)
+                    branchPath.cubicTo(startX + side * 5f, startY - 4f, tipX - side * 6f, tipY + 5f, tipX, tipY)
                     drawPath(branchPath, trunkColor.copy(alpha = .82f), style = Stroke(width = 1.0f + frame.body * 1.3f, cap = StrokeCap.Round))
                     val leafPulse = .5f + .5f * sin(phase * (1 + (tree + branch + sideIndex) % 3) + tree + branch)
                     val leafRadius = 2.5f + frame.body * 6f + beat * 5f + leafPulse * 2f
@@ -876,17 +929,15 @@ private fun ForestCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
         // The forest floor answers the bass with soft root-like lines.
         repeat(12) { root ->
             val x = w * (root + .5f) / 12f
-            val path = Path().apply {
-                moveTo(x, ground - 2f)
-                cubicTo(x + sin(phase * 2f + root) * (8f + frame.bass * 18f), ground + 10f, x - 12f, h * .90f, x + sin(phase + root) * 24f, h)
-            }
-            drawPath(path, Color(0xFF6CA982).copy(alpha = .08f + frame.bass * .13f), style = Stroke(width = 1.2f + frame.bass))
+            rootPath.rewind()
+            rootPath.moveTo(x, ground - 2f)
+            rootPath.cubicTo(x + sin(phase * 2f + root) * (8f + frame.bass * 18f), ground + 10f, x - 12f, h * .90f, x + sin(phase + root) * 24f, h)
+            drawPath(rootPath, Color(0xFF6CA982).copy(alpha = .08f + frame.bass * .13f), style = Stroke(width = 1.2f + frame.bass))
         }
 
         repeat(44) { index ->
-            val seed = Random(index * 43 + 7)
-            val baseX = seed.nextFloat() * w
-            val baseY = h * (.22f + seed.nextFloat() * .56f)
+            val baseX = sparks.get(index, 0) * w
+            val baseY = h * (.22f + sparks.get(index, 1) * .56f)
             val x = baseX + sin(phase * (1 + index % 3) + index) * (4f + frame.air * 22f)
             val y = baseY + cos(phase * 2f + index) * (3f + frame.body * 9f)
             val sparkle = (.08f + frame.air * .48f + beat * .36f) * (.4f + .6f * (.5f + .5f * sin(phase * (1 + index % 4) + index)))
@@ -898,6 +949,7 @@ private fun ForestCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
 
 @Composable
 private fun GravityCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    val starField = remember { FrozenSeeds(96, 2) { it * 97 + 2 } }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -907,9 +959,8 @@ private fun GravityCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = 
         drawCircle(Brush.radialGradient(listOf(Color(0xFF8276CC).copy(alpha = .16f + frame.body * .18f + beat * .12f), Color(0xFF3D5178).copy(alpha = .08f), Color.Transparent), center = center, radius = w * .62f), radius = w * .62f, center = center)
 
         repeat(96) { star ->
-            val seed = Random(star * 97 + 2)
-            val x = seed.nextFloat() * w
-            val y = seed.nextFloat() * h
+            val x = starField.get(star, 0) * w
+            val y = starField.get(star, 1) * h
             val shimmer = .15f + .42f * (.5f + .5f * sin(phase * (1 + star % 4) + star)) + frame.air * .25f
             drawCircle(Color(0xFFDCD9FF).copy(alpha = shimmer.coerceAtMost(.9f)), if (star % 11 == 0) 1.5f else .75f, Offset(x, y))
         }
@@ -943,6 +994,9 @@ private fun GravityCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = 
 
 @Composable
 private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    val starField = remember { FrozenNoise(527, 112 * 2) }
+    val tailPath = remember { Path() }
+    val filamentPath = remember { Path() }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -969,10 +1023,9 @@ private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
         )
 
         // The meteor stays in place; star streaks stream upward to imply a downward dive.
-        val stars = Random(527)
         repeat(112) { index ->
-            val baseX = stars.nextFloat() * w
-            val baseY = stars.nextFloat() * h
+            val baseX = starField[index * 2] * w
+            val baseY = starField[index * 2 + 1] * h
             val speed = 2 + index % 5
             val y = (baseY - progress * h * speed).mod(h)
             val x = baseX + sin(phase * .7f + index) * w * (.003f + body * .012f)
@@ -1001,19 +1054,18 @@ private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
         val tailEnd = Offset(center.x + sway, center.y - trailLength)
         val controlOne = Offset(center.x - sway * .12f, center.y - trailLength * .30f)
         val controlTwo = Offset(center.x + sway * .42f, center.y - trailLength * .72f)
-        val tail = Path().apply {
-            moveTo(center.x, center.y)
-            cubicTo(controlOne.x, controlOne.y, controlTwo.x, controlTwo.y, tailEnd.x, tailEnd.y)
-        }
+        tailPath.rewind()
+        tailPath.moveTo(center.x, center.y)
+        tailPath.cubicTo(controlOne.x, controlOne.y, controlTwo.x, controlTwo.y, tailEnd.x, tailEnd.y)
 
         val fireBrush = Brush.linearGradient(
             colors = listOf(Color(0xFFFF3D25).copy(alpha = .04f), Color(0xFFFF6A2C).copy(alpha = .55f), Color(0xFFFFD38A).copy(alpha = .95f), Color.White),
             start = tailEnd,
             end = center
         )
-        drawPath(tail, fireBrush, style = Stroke(width = tailWidth * (3.1f + air * .55f), cap = StrokeCap.Round))
+        drawPath(tailPath, fireBrush, style = Stroke(width = tailWidth * (3.1f + air * .55f), cap = StrokeCap.Round))
         drawPath(
-            tail,
+            tailPath,
             Brush.linearGradient(
                 colors = listOf(Color(0xFFFF3926).copy(alpha = .20f), Color(0xFFFF7B35).copy(alpha = .90f), Color(0xFFFFE5A4)),
                 start = tailEnd,
@@ -1029,10 +1081,9 @@ private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
             val end = Offset(tailEnd.x + spread, tailEnd.y - filament * 2f)
             val c1 = Offset(center.x + spread * .12f, center.y - trailLength * .34f)
             val c2 = Offset(end.x - spread * .45f + sway * side * .14f, end.y + trailLength * .28f)
-            val filamentPath = Path().apply {
-                moveTo(center.x, center.y)
-                cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
-            }
+            filamentPath.rewind()
+            filamentPath.moveTo(center.x, center.y)
+            filamentPath.cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
             drawPath(
                 filamentPath,
                 Color(if (filament % 2 == 0) 0xFFFFD37A else 0xFFFF5738).copy(alpha = .24f + air * .28f + beat * .25f),
@@ -1089,6 +1140,9 @@ private fun MeteorCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
 
 @Composable
 private fun RainPondCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    val drops = remember { FrozenNoise(982, 260 * 2) }
+    val waterPath = remember { Path() }
+    val shorePath = remember { Path() }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -1135,49 +1189,45 @@ private fun RainPondCanvas(frame: AudioFrame, phase: Float, modifier: Modifier =
         }
 
         // The pond surface rolls gently; low frequencies deepen the waves.
-        val water = Path().apply {
-            moveTo(0f, waterline)
-            for (step in 1..64) {
-                val x = w * step / 64f
-                val y = waterline +
-                    sin(x / w * 2f * PI.toFloat() + phase * .65f) * surfaceAmplitude +
-                    sin(x / w * 5f * PI.toFloat() - phase * .42f) * surfaceAmplitude * .34f
-                lineTo(x, y)
-            }
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
+        waterPath.rewind()
+        waterPath.moveTo(0f, waterline)
+        for (step in 1..64) {
+            val x = w * step / 64f
+            val y = waterline +
+                sin(x / w * 2f * PI.toFloat() + phase * .65f) * surfaceAmplitude +
+                sin(x / w * 5f * PI.toFloat() - phase * .42f) * surfaceAmplitude * .34f
+            waterPath.lineTo(x, y)
         }
+        waterPath.lineTo(w, h)
+        waterPath.lineTo(0f, h)
+        waterPath.close()
         drawPath(
-            water,
+            waterPath,
             Brush.verticalGradient(
                 listOf(Color(0xFF27434A).copy(alpha = .90f), Color(0xFF122A34), Color(0xFF091922)),
                 startY = waterline,
                 endY = h
             )
         )
-        val shoreline = Path().apply {
-            moveTo(0f, waterline)
-            for (step in 1..64) {
-                val x = w * step / 64f
-                val y = waterline +
-                    sin(x / w * 2f * PI.toFloat() + phase * .65f) * surfaceAmplitude +
-                    sin(x / w * 5f * PI.toFloat() - phase * .42f) * surfaceAmplitude * .34f
-                lineTo(x, y)
-            }
+        shorePath.rewind()
+        shorePath.moveTo(0f, waterline)
+        for (step in 1..64) {
+            val x = w * step / 64f
+            val y = waterline +
+                sin(x / w * 2f * PI.toFloat() + phase * .65f) * surfaceAmplitude +
+                sin(x / w * 5f * PI.toFloat() - phase * .42f) * surfaceAmplitude * .34f
+            shorePath.lineTo(x, y)
         }
         drawPath(
-            shoreline,
+            shorePath,
             Color(0xFF9AC9C4).copy(alpha = .20f + air * .18f + beat * .12f),
             style = Stroke(width = 1.2f + air * 1.2f + beat * 1.4f, cap = StrokeCap.Round)
         )
 
         // Each rain thread loops smoothly and changes density, weight and slant with the sound.
-        val dropCount = (74 + rainAmount * 156f + air * 28f).toInt()
-        val drops = Random(982)
+        val dropCount = (74 + rainAmount * 156f + air * 28f).toInt().coerceAtMost(260)
         repeat(dropCount) { index ->
-            val baseX = drops.nextFloat() * w
-            val seedY = drops.nextFloat()
+            val baseX = drops[index * 2] * w
             val cycle = (progress * (2 + index % 4) + index * .618034f) % 1f
             val drift = sin(phase * (1 + index % 3) + index * .7f) * w * (.004f + body * .025f)
             val x = (baseX + drift).mod(w)
@@ -1262,6 +1312,8 @@ private fun RainPondCanvas(frame: AudioFrame, phase: Float, modifier: Modifier =
 
 @Composable
 private fun FireworksCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    val sky = remember { FrozenNoise(20261206, 92 * 2) }
+    val embers = remember { FrozenBursts(4, 80, 3) { burst, particle -> burst * 4099 + particle * 173 } }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -1288,10 +1340,9 @@ private fun FireworksCanvas(frame: AudioFrame, phase: Float, modifier: Modifier 
         )
 
         // A steady night sky gives the bursts a clear backdrop.
-        val starRandom = Random(20261206)
         repeat(92) { index ->
-            val x = starRandom.nextFloat() * w
-            val y = starRandom.nextFloat() * h * .69f
+            val x = sky[index * 2] * w
+            val y = sky[index * 2 + 1] * h * .69f
             val alpha = (.16f + .34f * (.5f + .5f * sin(phase * (1 + index % 4) + index)) + air * .30f)
                 .coerceIn(.08f, .88f)
             val radius = if (index % 12 == 0) 1.7f + air else .65f + air * .5f
@@ -1387,13 +1438,13 @@ private fun FireworksCanvas(frame: AudioFrame, phase: Float, modifier: Modifier 
                     )
                 }
 
-                repeat(particleCount) { particle ->
-                    val random = Random(burst * 4099 + particle * 173)
+                val drawnParticles = particleCount.coerceAtMost(80)
+                repeat(drawnParticles) { particle ->
                     val baseAngle = 2f * PI.toFloat() * particle / particleCount
-                    val angle = baseAngle + (random.nextFloat() - .5f) * .10f + phase * .018f
-                    val speed = .68f + random.nextFloat() * .48f
+                    val angle = baseAngle + (embers.get(burst, particle, 0) - .5f) * .10f + phase * .018f
+                    val speed = .68f + embers.get(burst, particle, 1) * .48f
                     val radius = maxRadius * expansion * speed
-                    val gravityDrop = gravity * (.72f + random.nextFloat() * .65f)
+                    val gravityDrop = gravity * (.72f + embers.get(burst, particle, 2) * .65f)
                     val x = center.x + kotlin.math.cos(angle) * radius
                     val y = center.y + kotlin.math.sin(angle) * radius + gravityDrop
                     val tailRadius = (radius - maxRadius * (.065f + body * .025f)).coerceAtLeast(0f)
@@ -1445,6 +1496,9 @@ private fun FireworksCanvas(frame: AudioFrame, phase: Float, modifier: Modifier 
 
 @Composable
 private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    val farStars = remember { FrozenNoise(441, 76 * 2) }
+    val farHillPath = remember { Path() }
+    val nearHillPath = remember { Path() }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -1489,10 +1543,9 @@ private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
         // The scenery moves in one direction at three distinct parallax speeds.
         val farShift = (progress * w + sin(phase) * w * .004f).mod(w)
         val nearShift = (progress * w * 2f + sin(phase * 2f) * w * .006f).mod(w)
-        val farStars = Random(441)
         repeat(76) { index ->
-            val baseX = farStars.nextFloat() * w
-            val y = farStars.nextFloat() * h * .48f
+            val baseX = farStars[index * 2] * w
+            val y = farStars[index * 2 + 1] * h * .48f
             val x = (baseX - farShift * .28f).mod(w)
             val blink = (.18f + .42f * (.5f + .5f * sin(phase * (1 + index % 4) + index)) + air * .28f)
                 .coerceIn(.08f, .92f)
@@ -1503,35 +1556,33 @@ private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
         // Distant mountain ridges drift slowly, with the closer ridge moving a little faster.
         for (tile in -1..2) {
             val x0 = tile * w - farShift
-            val farHill = Path().apply {
-                moveTo(x0, h * .59f)
-                lineTo(x0 + w * .12f, h * .46f)
-                lineTo(x0 + w * .22f, h * .54f)
-                lineTo(x0 + w * .39f, h * .39f)
-                lineTo(x0 + w * .56f, h * .55f)
-                lineTo(x0 + w * .73f, h * .43f)
-                lineTo(x0 + w, h * .57f)
-                lineTo(x0 + w, groundY)
-                lineTo(x0, groundY)
-                close()
-            }
-            drawPath(farHill, Color(0xFF243451).copy(alpha = .92f))
+            farHillPath.rewind()
+            farHillPath.moveTo(x0, h * .59f)
+            farHillPath.lineTo(x0 + w * .12f, h * .46f)
+            farHillPath.lineTo(x0 + w * .22f, h * .54f)
+            farHillPath.lineTo(x0 + w * .39f, h * .39f)
+            farHillPath.lineTo(x0 + w * .56f, h * .55f)
+            farHillPath.lineTo(x0 + w * .73f, h * .43f)
+            farHillPath.lineTo(x0 + w, h * .57f)
+            farHillPath.lineTo(x0 + w, groundY)
+            farHillPath.lineTo(x0, groundY)
+            farHillPath.close()
+            drawPath(farHillPath, Color(0xFF243451).copy(alpha = .92f))
         }
         for (tile in -1..2) {
             val x0 = tile * w - nearShift
-            val nearHill = Path().apply {
-                moveTo(x0, h * .65f)
-                lineTo(x0 + w * .18f, h * .56f)
-                lineTo(x0 + w * .33f, h * .63f)
-                lineTo(x0 + w * .53f, h * .52f)
-                lineTo(x0 + w * .70f, h * .62f)
-                lineTo(x0 + w * .88f, h * .53f)
-                lineTo(x0 + w, h * .59f)
-                lineTo(x0 + w, groundY + h * .02f)
-                lineTo(x0, groundY + h * .02f)
-                close()
-            }
-            drawPath(nearHill, Color(0xFF31515A).copy(alpha = .92f))
+            nearHillPath.rewind()
+            nearHillPath.moveTo(x0, h * .65f)
+            nearHillPath.lineTo(x0 + w * .18f, h * .56f)
+            nearHillPath.lineTo(x0 + w * .33f, h * .63f)
+            nearHillPath.lineTo(x0 + w * .53f, h * .52f)
+            nearHillPath.lineTo(x0 + w * .70f, h * .62f)
+            nearHillPath.lineTo(x0 + w * .88f, h * .53f)
+            nearHillPath.lineTo(x0 + w, h * .59f)
+            nearHillPath.lineTo(x0 + w, groundY + h * .02f)
+            nearHillPath.lineTo(x0, groundY + h * .02f)
+            nearHillPath.close()
+            drawPath(nearHillPath, Color(0xFF31515A).copy(alpha = .92f))
         }
 
         // Landmarks share the mountain's slow leftward parallax.
@@ -1682,6 +1733,9 @@ private fun RunnerCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = M
 
 @Composable
 private fun DeepSeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = Modifier) {
+    val planktonField = remember { FrozenSeeds(66, 2) { it * 53 + 9 } }
+    val bellPath = remember { Path() }
+    val tentaclePath = remember { Path() }
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -1707,24 +1761,22 @@ private fun DeepSeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = 
             val yBase = h * (.46f + (creature % 3) * .09f)
             val y = yBase + sin(phase * 2f + creature * 1.6f) * (5f + frame.bass * 15f)
             val radius = 15f + creature % 2 * 5f + frame.body * 9f + beat * 7f
-            val bell = Path().apply {
-                moveTo(x - radius, y)
-                cubicTo(x - radius * 1.05f, y - radius * 1.35f, x + radius * 1.05f, y - radius * 1.35f, x + radius, y)
-                cubicTo(x + radius * .75f, y + radius * .32f, x - radius * .75f, y + radius * .32f, x - radius, y)
-                close()
-            }
+            bellPath.rewind()
+            bellPath.moveTo(x - radius, y)
+            bellPath.cubicTo(x - radius * 1.05f, y - radius * 1.35f, x + radius * 1.05f, y - radius * 1.35f, x + radius, y)
+            bellPath.cubicTo(x + radius * .75f, y + radius * .32f, x - radius * .75f, y + radius * .32f, x - radius, y)
+            bellPath.close()
             val glow = Color(0xFF8CE7D7).copy(alpha = .18f + frame.air * .3f + beat * .18f)
-            drawPath(bell, Brush.radialGradient(listOf(Color(0xFFD1FFF0).copy(alpha = .56f), glow, Color(0xFF4DB9C1).copy(alpha = .12f)), center = Offset(x, y - radius * .25f), radius = radius * 1.8f))
-            drawPath(bell, Color(0xFFB4F4E6).copy(alpha = .5f), style = Stroke(width = 1f))
+            drawPath(bellPath, Brush.radialGradient(listOf(Color(0xFFD1FFF0).copy(alpha = .56f), glow, Color(0xFF4DB9C1).copy(alpha = .12f)), center = Offset(x, y - radius * .25f), radius = radius * 1.8f))
+            drawPath(bellPath, Color(0xFFB4F4E6).copy(alpha = .5f), style = Stroke(width = 1f))
             repeat(4) { strand ->
                 val startX = x - radius * .6f + strand * radius * .4f
                 val length = 18f + frame.body * 26f + beat * 18f
                 val sway = sin(phase * (1 + (creature + strand) % 3) + creature + strand) * (4f + frame.body * 9f)
-                val tentacle = Path().apply {
-                    moveTo(startX, y + radius * .12f)
-                    cubicTo(startX + sway, y + length * .35f, startX - sway, y + length * .7f, startX + sway * .45f, y + length)
-                }
-                drawPath(tentacle, Color(0xFF83D9D1).copy(alpha = .24f + frame.air * .26f), style = Stroke(width = 1f + frame.air))
+                tentaclePath.rewind()
+                tentaclePath.moveTo(startX, y + radius * .12f)
+                tentaclePath.cubicTo(startX + sway, y + length * .35f, startX - sway, y + length * .7f, startX + sway * .45f, y + length)
+                drawPath(tentaclePath, Color(0xFF83D9D1).copy(alpha = .24f + frame.air * .26f), style = Stroke(width = 1f + frame.air))
             }
         }
 
@@ -1734,9 +1786,8 @@ private fun DeepSeaCanvas(frame: AudioFrame, phase: Float, modifier: Modifier = 
             drawCircle(Color(0xFF76D8E2).copy(alpha = beat * .2f), w * (.12f + beat * .2f), sonarCenter, style = Stroke(width = 1f + beat * 3f))
         }
         repeat(66) { plankton ->
-            val seed = Random(plankton * 53 + 9)
-            val baseX = seed.nextFloat() * w
-            val baseY = h * (.2f + seed.nextFloat() * .72f)
+            val baseX = planktonField.get(plankton, 0) * w
+            val baseY = h * (.2f + planktonField.get(plankton, 1) * .72f)
             val x = baseX + sin(phase * (1 + plankton % 4) + plankton) * (3f + frame.air * 17f)
             val y = baseY + cos(phase * 2f + plankton * 1.3f) * (2f + frame.body * 8f)
             val alpha = (.08f + frame.air * .55f + beat * .26f) * (.35f + .65f * (.5f + .5f * sin(phase * (1 + plankton % 3) + plankton)))

@@ -14,6 +14,17 @@ data class AudioFrame(
     val beat: Float = 0f,
 )
 
+/** One capture window. Bands are means; beat and peakLevel are peaks, so a short hit is not lost. */
+data class AudioInterval(
+    val level: Float = 0f,
+    val peakLevel: Float = 0f,
+    val bass: Float = 0f,
+    val body: Float = 0f,
+    val air: Float = 0f,
+    val beat: Float = 0f,
+    val frames: Int = 0,
+)
+
 object AudioVisualState {
     private val mutableRaw = MutableStateFlow(AudioFrame())
     private val mutableVisual = MutableStateFlow(AudioFrame())
@@ -24,20 +35,44 @@ object AudioVisualState {
 
     @Volatile private var smoothing = .45f
     private var previousAtNanos = 0L
+    private var accepting = false
+    private var sumLevel = 0.0
+    private var sumBass = 0.0
+    private var sumBody = 0.0
+    private var sumAir = 0.0
+    private var peakLevel = 0f
+    private var peakBeat = 0f
+    private var intervalFrames = 0
 
     @Synchronized
     fun setResponseSmoothing(value: Float) {
         smoothing = value.coerceIn(0f, 1f)
     }
 
+    /** Arm capture. Late buffers from a previous session are ignored until this is called. */
+    @Synchronized
+    fun begin() {
+        accepting = true
+        clearInterval()
+        previousAtNanos = 0L
+    }
+
     @Synchronized
     fun publish(frame: AudioFrame) {
+        if (!accepting) return
         mutableRaw.value = frame
         if (!frame.active) {
             mutableVisual.value = frame
             previousAtNanos = 0L
             return
         }
+        sumLevel += frame.level
+        sumBass += frame.bass
+        sumBody += frame.body
+        sumAir += frame.air
+        if (frame.level > peakLevel) peakLevel = frame.level
+        if (frame.beat > peakBeat) peakBeat = frame.beat
+        intervalFrames++
 
         val now = System.nanoTime()
         val dt = if (previousAtNanos == 0L) .02f else ((now - previousAtNanos) / 1_000_000_000f).coerceIn(.001f, .25f)
@@ -61,11 +96,39 @@ object AudioVisualState {
         )
     }
 
+    /** Means and peaks since the last take, then the window starts over. */
+    @Synchronized
+    fun takeInterval(): AudioInterval {
+        if (intervalFrames == 0) return AudioInterval()
+        val interval = AudioInterval(
+            level = (sumLevel / intervalFrames).toFloat(),
+            peakLevel = peakLevel,
+            bass = (sumBass / intervalFrames).toFloat(),
+            body = (sumBody / intervalFrames).toFloat(),
+            air = (sumAir / intervalFrames).toFloat(),
+            beat = peakBeat,
+            frames = intervalFrames,
+        )
+        clearInterval()
+        return interval
+    }
+
     @Synchronized
     fun stop() {
+        accepting = false
+        clearInterval()
         mutableRaw.value = AudioFrame()
         mutableVisual.value = AudioFrame()
         previousAtNanos = 0L
     }
-}
 
+    private fun clearInterval() {
+        sumLevel = 0.0
+        sumBass = 0.0
+        sumBody = 0.0
+        sumAir = 0.0
+        peakLevel = 0f
+        peakBeat = 0f
+        intervalFrames = 0
+    }
+}

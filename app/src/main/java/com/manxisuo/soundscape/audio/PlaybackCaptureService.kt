@@ -3,6 +3,7 @@ package com.manxisuo.soundscape.audio
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -21,16 +22,21 @@ import androidx.core.app.NotificationCompat
 import com.manxisuo.soundscape.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 
 class PlaybackCaptureService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var projection: MediaProjection? = null
     private var recorder: AudioRecord? = null
+    private var readerJob: Job? = null
     @Volatile private var running = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -160,27 +166,52 @@ class PlaybackCaptureService : Service() {
             stopSelf()
             return
         }
+        AudioVisualState.begin()
         val samples = ShortArray(2048)
         val analyzer = SpectrumAnalyzer(sampleRate, channelCount)
-        serviceScope.launch {
+        readerJob = serviceScope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            while (isActive && running) {
-                val read = audioRecord.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
-                if (read > 0) AudioVisualState.publish(analyzer.analyze(samples, read))
+            try {
+                while (isActive && running) {
+                    val read = try {
+                        audioRecord.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
+                    } catch (error: IllegalStateException) {
+                        if (error is CancellationException) throw error
+                        break
+                    }
+                    // stop() may unblock read() after the session is already closed.
+                    if (!running || !isActive || read <= 0) {
+                        if (!running || !isActive) break
+                        continue
+                    }
+                    AudioVisualState.publish(analyzer.analyze(samples, read))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                running = false
+                AudioVisualState.stop()
             }
         }
     }
 
     private fun stopCapture() {
         running = false
+        // Disarm before unblocking the reader so a buffer already in read() cannot republish.
+        AudioVisualState.stop()
         runCatching { recorder?.stop() }
+        val reader = readerJob
+        readerJob = null
+        if (reader != null) {
+            val finished = runBlocking { withTimeoutOrNull(300) { reader.join() } }
+            if (finished == null) reader.cancel()
+        }
         runCatching { recorder?.release() }
         recorder = null
         val activeProjection = projection
         projection = null
         runCatching { activeProjection?.stop() }
-        AudioVisualState.stop()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     }
 
     private fun buildNotification(): Notification {
@@ -189,12 +220,19 @@ class PlaybackCaptureService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel(channelId, "声音感应", NotificationManager.IMPORTANCE_LOW))
         }
+        val stop = PendingIntent.getService(
+            this,
+            0,
+            Intent(this, PlaybackCaptureService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         return NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(R.string.notification_text))
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(android.R.drawable.ic_media_pause, getString(R.string.notification_stop), stop)
             .build()
     }
 
