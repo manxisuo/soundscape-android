@@ -2,9 +2,10 @@ package com.manxisuo.soundscape.audio
 
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.ln
 
 /** Small radix-2 FFT and smoothed perceptual band meter for live rendering. */
 internal class SpectrumAnalyzer(private val sampleRate: Int, private val channelCount: Int = 2) {
@@ -15,10 +16,13 @@ internal class SpectrumAnalyzer(private val sampleRate: Int, private val channel
     private var smoothBody = 0f
     private var smoothAir = 0f
     private var smoothLevel = 0f
-    private var lastBass = 0f
+    private var lastRawBass = 0f
+    private var lastRawBody = 0f
+    private var lastRawAir = 0f
+    private var lastAnalyzeNanos = 0L
     private var beat = 0f
 
-    fun analyze(buffer: ShortArray, count: Int): AudioFrame {
+    fun analyze(buffer: ShortArray, count: Int, nowNanos: Long = System.nanoTime()): AudioFrame {
         var rmsSum = 0.0
         val usable = minOf(count, n * channelCount)
         for (i in 0 until n) {
@@ -41,13 +45,27 @@ internal class SpectrumAnalyzer(private val sampleRate: Int, private val channel
         val bass = band(35.0, 220.0, floorDb = -54.0)
         val body = band(220.0, 2_000.0, floorDb = -57.0)
         val air = band(2_000.0, 10_000.0, floorDb = -63.0)
+        // Flux is taken before smoothing so a hat or snare is not averaged away.
+        val bassFlux = (bass - lastRawBass).coerceAtLeast(0f)
+        val bodyFlux = (body - lastRawBody).coerceAtLeast(0f)
+        val airFlux = (air - lastRawAir).coerceAtLeast(0f)
+        lastRawBass = bass
+        lastRawBody = body
+        lastRawAir = air
         smoothLevel = smooth(smoothLevel, level, 0.30f)
         smoothBass = smooth(smoothBass, bass, 0.34f)
         smoothBody = smooth(smoothBody, body, 0.26f)
         smoothAir = smooth(smoothAir, air, 0.22f)
-        val transient = (smoothBass - lastBass).coerceAtLeast(0f) * 5f
-        beat = maxOf(transient, beat * 0.82f).coerceIn(0f, 1f)
-        lastBass = smoothBass
+        val onset = (bassFlux * 2.4f + bodyFlux * 1.6f + airFlux * 1.3f).coerceIn(0f, 1f)
+        val dt = if (lastAnalyzeNanos == 0L) {
+            0.02f
+        } else {
+            ((nowNanos - lastAnalyzeNanos) / 1_000_000_000f).coerceAtLeast(0.001f)
+        }
+        lastAnalyzeNanos = nowNanos
+        // Release follows elapsed time. A device that returns many short reads must not
+        // extinguish a hit that would still be visible a tenth of a second later.
+        beat = maxOf(onset, beat * exp(-dt / BEAT_RELEASE_SECONDS)).coerceIn(0f, 1f)
         return AudioFrame(true, smoothLevel, smoothBass, smoothBody, smoothAir, beat)
     }
 
@@ -71,6 +89,10 @@ internal class SpectrumAnalyzer(private val sampleRate: Int, private val channel
     }
 
     private fun smooth(old: Float, value: Float, attack: Float) = old + (value - old) * attack
+
+    private companion object {
+        const val BEAT_RELEASE_SECONDS = 0.12f
+    }
 
     private fun fft() {
         var j = 0
